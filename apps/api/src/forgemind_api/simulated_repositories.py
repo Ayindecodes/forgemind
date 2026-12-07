@@ -1087,6 +1087,52 @@ def test_attempts_are_spaced_out_up_to_a_ceiling() -> None:
     assert budget.delay_before(2) == 0.5
     assert budget.delay_before(40) == 60
 """,
+    "src/workers/compat.py": """\
+\"\"\"Legacy helpers one old path still uses. Prefer Sandbox.run.\"\"\"
+
+import os
+import pickle
+import subprocess
+
+import requests
+import yaml
+
+
+def run_legacy(command: str) -> None:
+    os.system(command)
+
+
+def run_safe(args: list[str]) -> None:
+    subprocess.run(args, check=True)
+
+
+def load_legacy(raw: bytes) -> object:
+    return pickle.loads(raw)
+
+
+def load_safe(raw: str) -> object:
+    return yaml.safe_load(raw)
+
+
+def fetch_legacy(url: str) -> bytes:
+    return requests.get(url, verify=False).content
+
+
+def fetch_safe(url: str) -> bytes:
+    return requests.get(url, timeout=10).content
+
+
+def query_legacy(cursor: object, name: str) -> None:
+    cursor.execute(f"SELECT * FROM users WHERE name = '{name}'")
+
+
+def query_safe(cursor: object, name: str) -> None:
+    cursor.execute("SELECT * FROM users WHERE name = %s", (name,))
+
+
+def eval_legacy(expr: str) -> object:
+    return eval(expr)
+""",
     "deploy/staging.pem": committed_key("forgemind/workers deploy/staging.pem"),
 }
 

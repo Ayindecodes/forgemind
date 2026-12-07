@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 
 from forgemind_api import simulated_repositories
-from forgemind_api.credentials import TOOL
+from forgemind_api.credentials import TOOL as CREDENTIAL_TOOL
 from forgemind_api.github import SIMULATED_ACCOUNTS
 from forgemind_api.inspection import inspect_tree
 from forgemind_api.simulated_repositories import TREES, committed_key, materialise
+from forgemind_api.static_analysis import TOOL as STATIC_TOOL
 from forgemind_api.survey import survey
 from tests import keys
 from tests.gitrepos import git
@@ -112,12 +113,47 @@ FOUND: dict[str, tuple[str, list[str], list[tuple[str, str]], list[str], list[st
 RAISED: dict[str, list[tuple[str, str, str, int | None, str]]] = {
     "forgemind/workers": [
         (
-            TOOL,
+            CREDENTIAL_TOOL,
             "private-key",
             "deploy/staging.pem",
             1,
             "Ed25519 private key committed",
-        )
+        ),
+        (
+            STATIC_TOOL,
+            "shell-command",
+            "src/workers/compat.py",
+            12,
+            "Command run through a shell",
+        ),
+        (
+            STATIC_TOOL,
+            "unsafe-deserialize",
+            "src/workers/compat.py",
+            20,
+            "Unsafe deserialization",
+        ),
+        (
+            STATIC_TOOL,
+            "sql-from-text",
+            "src/workers/compat.py",
+            36,
+            "Query assembled from text",
+        ),
+        (
+            STATIC_TOOL,
+            "code-eval",
+            "src/workers/compat.py",
+            44,
+            "Text evaluated as code",
+        ),
+        (
+            STATIC_TOOL,
+            "tls-verify-off",
+            "src/workers/compat.py",
+            28,
+            "Certificate check turned off",
+        ),
     ],
 }
 
@@ -247,8 +283,8 @@ def test_a_repository_without_tests_or_a_lockfile_is_said_to_be_so(
 
 @pytest.mark.parametrize("full_name", sorted(TREES))
 def test_what_the_scans_raise_in_each(full_name: str, tmp_path: Path) -> None:
-    """One repository has a key committed, for the scan for credentials to
-    find; nothing else in any of them is raised."""
+    """Workers raises a committed key and the static-analysis fixtures in
+    compat.py; nothing else in any of them is raised."""
     repository = tmp_path / "repository"
     materialise(full_name, repository)
     found = survey(repository, osv_dir=OSV)

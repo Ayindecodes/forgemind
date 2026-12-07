@@ -329,7 +329,11 @@ def test_a_key_committed_to_a_repository_is_listed_at_its_commit_and_line(
 ) -> None:
     connected = repositories(client, OWNER)
     workers = connected["forgemind/workers"]
-    [finding] = findings(client, OWNER, repositoryId=workers["id"])
+    listed = findings(client, OWNER, repositoryId=workers["id"])
+    assert len(listed) == 6
+    [finding] = [
+        item for item in listed if item["location"]["path"] == "deploy/staging.pem"
+    ]
     assert set(finding) == {
         "id",
         "repositoryId",
@@ -370,7 +374,7 @@ def test_a_key_committed_to_a_repository_is_listed_at_its_commit_and_line(
     assert finding["detectedAt"].endswith("Z")
     # The repository's count is of the same findings.
     assert {name: repo["openFindings"] for name, repo in connected.items()} == {
-        name: 1 if name == "forgemind/workers" else 0 for name in connected
+        name: 6 if name == "forgemind/workers" else 0 for name in connected
     }
 
 
@@ -587,7 +591,13 @@ def test_an_owner_dismisses_and_reopens_a_finding_with_an_audit_trail(
     client: TestClient,
 ) -> None:
     workers = repositories(client, OWNER)["forgemind/workers"]
-    [finding] = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    open_findings = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    assert len(open_findings) == 6
+    [finding] = [
+        item
+        for item in open_findings
+        if item["location"]["path"] == "deploy/staging.pem"
+    ]
     until = (datetime.now(UTC) + timedelta(days=7)).strftime("%Y-%m-%dT12:00:00Z")
     dismissed = client.post(
         f"/findings/{finding['id']}/dismiss",
@@ -606,9 +616,9 @@ def test_an_owner_dismisses_and_reopens_a_finding_with_an_audit_trail(
         client.get(f"/repositories/{workers['id']}", headers=OWNER).json()[
             "openFindings"
         ]
-        == 0
+        == 5
     )
-    assert findings(client, OWNER, repositoryId=workers["id"], status="open") == []
+    assert len(findings(client, OWNER, repositoryId=workers["id"], status="open")) == 5
     [listed] = findings(client, OWNER, repositoryId=workers["id"], status="dismissed")
     assert listed["dismissReason"] == "Accepted risk for staging only"
     latest = client.get("/audit", headers=OWNER).json()["items"][0]
@@ -623,7 +633,7 @@ def test_an_owner_dismisses_and_reopens_a_finding_with_an_audit_trail(
         client.get(f"/repositories/{workers['id']}", headers=OWNER).json()[
             "openFindings"
         ]
-        == 1
+        == 6
     )
     assert client.get("/audit", headers=OWNER).json()["items"][0]["action"] == (
         "finding.reopened"
@@ -633,7 +643,11 @@ def test_an_owner_dismisses_and_reopens_a_finding_with_an_audit_trail(
 def test_a_reviewer_cannot_dismiss_a_finding(client: TestClient) -> None:
     reviewer = {"cookie": "fm_session=dev-reviewer"}
     workers = repositories(client, OWNER)["forgemind/workers"]
-    [finding] = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    [finding] = [
+        item
+        for item in findings(client, OWNER, repositoryId=workers["id"], status="open")
+        if item["location"]["path"] == "deploy/staging.pem"
+    ]
     refused = client.post(
         f"/findings/{finding['id']}/dismiss",
         json={"reason": "not my call"},
