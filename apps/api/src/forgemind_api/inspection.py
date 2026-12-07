@@ -704,8 +704,7 @@ class Reading:
                     "declared": declared,
                     "path": path,
                     "line": line,
-                    # Nothing here consults an advisory database, so nothing
-                    # here can call a dependency vulnerable.
+                    # Advisory matching overlays these after inspection.
                     "vulnerable": False,
                     "advisoryUrl": None,
                 }

@@ -149,6 +149,9 @@ class Settings(BaseModel):
     # which the simulated GitHub offers beside its own made-up ones. It is
     # how a real repository is inspected where no GitHub App is registered.
     local_repositories: str | None = None
+    # Offline OSV export (dated directories of npm/PyPI/… records). Unset, or
+    # missing on disk, advisory matching says ecosystems were unchecked.
+    osv_dir: str | None = None
     # JSON: {"tokens": {"provider/model": {"input": 0, "output": 0}},
     # "sandbox_hour": 0}, in US dollars per million tokens and per hour. The
     # cost of usage is estimated from these, and reported as unavailable for
@@ -218,7 +221,7 @@ class Settings(BaseModel):
             raise ValueError("must start with redis:// or rediss://")
         return value
 
-    @field_validator("workspace_root", "local_repositories")
+    @field_validator("workspace_root", "local_repositories", "osv_dir")
     @classmethod
     def _absolute_directory(cls, value: str | None) -> str | None:
         if value is not None and not os.path.isabs(value):

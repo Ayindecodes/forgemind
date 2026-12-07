@@ -1,0 +1,210 @@
+"""Known-CVE matching against locked dependency pins.
+
+Uses an offline OSV directory (see `osv.open_store`). Confirmed only when a
+lockfile pins an exact version that an advisory's range covers. Declared
+ranges without a pin are left alone. Ecosystems with no records in the
+directory, and a missing directory, are concerns — not a clean bill.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, cast
+
+from forgemind_api.inspection import Inspection
+from forgemind_api.lockfiles import Pin, lockfile_names, normalize, read_lockfiles
+from forgemind_api.osv import (
+    OSV_ECOSYSTEMS,
+    Match,
+    index_packages,
+    match_version,
+    open_store,
+    records_for,
+)
+from forgemind_api.scanning import Raised, Scanned, Severity
+
+TOOL = "advisory-scan"
+CATEGORY = "vulnerable_dependency"
+
+
+def scan_advisories(
+    root: Path, inspection: Inspection, osv_dir: Path | None
+) -> tuple[Inspection, Scanned]:
+    """Marks vulnerable pins on `inspection` and returns the advisory scan.
+
+    Reads lockfiles under `root` so every pin is matched, not only the
+    dependencies the analysis lists. When `osv_dir` is None or missing,
+    ecosystems that have pins get an unchecked concern and nothing is marked
+    vulnerable from advisories.
+    """
+    pins = list(_pins_under(root))
+    ecosystems: set[str] = {pin.ecosystem for pin in pins if pin.ecosystem != "other"}
+    listed = _dependencies(inspection)
+    for dep in listed:
+        ecosystem = dep.get("ecosystem")
+        if isinstance(ecosystem, str) and ecosystem != "other":
+            ecosystems.add(ecosystem)
+    ecosystems_used = sorted(ecosystems)
+
+    if osv_dir is None:
+        return inspection, Scanned(
+            tool=TOOL,
+            raised=(),
+            concerns=tuple(
+                _unchecked(
+                    ecosystem,
+                    "no advisory database is configured (FORGEMIND_OSV_DIR).",
+                )
+                for ecosystem in ecosystems_used
+            ),
+        )
+
+    store = open_store(osv_dir)
+    if store is None:
+        return inspection, Scanned(
+            tool=TOOL,
+            raised=(),
+            concerns=tuple(
+                _unchecked(
+                    ecosystem,
+                    f"advisory database path {osv_dir} is missing.",
+                )
+                for ecosystem in ecosystems_used
+            ),
+        )
+
+    concerns: list[dict[str, Any]] = []
+    indexes: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for ecosystem in ecosystems_used:
+        osv_name = OSV_ECOSYSTEMS.get(ecosystem, "")
+        if not osv_name or not store.has(osv_name):
+            concerns.append(
+                _unchecked(
+                    ecosystem,
+                    f"no {osv_name or ecosystem} records under {store.root}.",
+                )
+            )
+            continue
+        indexes[ecosystem] = index_packages(records_for(store, osv_name), osv_name)
+
+    raised: list[Raised] = []
+    # (ecosystem, name, version) → best advisory for dependency overlay.
+    by_pin: dict[tuple[str, str, str], Match] = {}
+    for pin in pins:
+        index = indexes.get(pin.ecosystem)
+        if index is None:
+            continue
+        osv_name = OSV_ECOSYSTEMS[pin.ecosystem]
+        records = index.get(normalize(pin.ecosystem, pin.name), [])
+        if not records:
+            continue
+        hits = match_version(
+            records,
+            osv_ecosystem=osv_name,
+            name=pin.name,
+            version=pin.version,
+        )
+        for hit in hits:
+            raised.append(_raised(hit, pin))
+            key = (pin.ecosystem, pin.name, pin.version)
+            previous = by_pin.get(key)
+            if previous is None or _rank(hit.severity) > _rank(previous.severity):
+                by_pin[key] = hit
+
+    updated_deps = [_mark(dep, by_pin) for dep in listed]
+    updated = replace(
+        inspection,
+        data={**inspection.data, "dependencies": updated_deps},
+    )
+    return updated, Scanned(tool=TOOL, raised=tuple(raised), concerns=tuple(concerns))
+
+
+def _dependencies(inspection: Inspection) -> list[dict[str, Any]]:
+    raw = inspection.data.get("dependencies")
+    if not isinstance(raw, list):
+        return []
+    found: list[dict[str, Any]] = []
+    for item in cast(list[object], raw):
+        if isinstance(item, dict):
+            found.append(cast(dict[str, Any], item))
+    return found
+
+
+def _pins_under(root: Path) -> tuple[Pin, ...]:
+    known = lockfile_names()
+    files: list[tuple[str, str | None]] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.name not in known:
+            continue
+        rel = path.relative_to(root).as_posix()
+        if rel.count("/") > 4:
+            continue
+        try:
+            files.append((rel, path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError):
+            files.append((rel, None))
+    return read_lockfiles(files).pins
+
+
+def _mark(
+    dep: dict[str, Any], by_pin: dict[tuple[str, str, str], Match]
+) -> dict[str, Any]:
+    ecosystem = dep.get("ecosystem")
+    name = dep.get("name")
+    version = dep.get("version")
+    if not (
+        isinstance(ecosystem, str)
+        and isinstance(name, str)
+        and isinstance(version, str)
+    ):
+        return dep
+    hit = by_pin.get((ecosystem, name, version))
+    if hit is None:
+        return dep
+    return {**dep, "vulnerable": True, "advisoryUrl": hit.url}
+
+
+def _raised(hit: Match, pin: Pin) -> Raised:
+    digest = hashlib.sha256(
+        f"{hit.id}\0{hit.package}\0{hit.version}".encode()
+    ).hexdigest()
+    return Raised(
+        rule=f"osv:{hit.id}",
+        identity=digest,
+        title=f"{hit.package}@{hit.version} affected by {hit.id}",
+        severity=_severity(hit.severity),
+        confidence="confirmed",
+        category=CATEGORY,
+        path=pin.path,
+        line=pin.line,
+        evidence=(
+            f"{hit.package} is locked at {hit.version} in {pin.path} "
+            f"line {pin.line}. Advisory {hit.id}: {hit.summary}"
+        ),
+        remediation=(
+            f"Upgrade {hit.package} to a version the advisory does not affect, "
+            f"then refresh the lockfile. See {hit.url}."
+        ),
+        advisory_url=hit.url,
+    )
+
+
+def _unchecked(ecosystem: str, reason: str) -> dict[str, Any]:
+    return {
+        "title": f"Advisories for {ecosystem} were not checked",
+        "detail": f"Advisories for {ecosystem} were not checked: {reason}",
+        "evidence": [],
+    }
+
+
+def _severity(band: str) -> Severity:
+    if band in ("critical", "high", "medium", "low", "info"):
+        return band  # type: ignore[return-value]
+    return "medium"
+
+
+def _rank(band: str) -> int:
+    order = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+    return order.get(band, 2)

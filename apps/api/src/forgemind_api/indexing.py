@@ -23,6 +23,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import or_, select, update
@@ -268,7 +269,8 @@ def read_repository(
     ):
         if lost.is_set():
             raise NoLongerHeld
-        found = survey(checked_out.path)
+        osv = Path(settings.osv_dir) if settings.osv_dir else None
+        found = survey(checked_out.path, osv_dir=osv)
         return Found(
             commit=checked_out.commit,
             files=checked_out.files,

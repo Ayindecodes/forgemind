@@ -25,6 +25,7 @@ def test_a_checkout_is_bounded_in_time_and_size_by_default() -> None:
     assert settings.indexing_seconds == 300
     assert settings.workspace_megabytes == 512
     assert settings.local_repositories is None
+    assert settings.osv_dir is None
 
 
 def test_the_bounds_and_the_directories_are_read() -> None:
@@ -34,12 +35,14 @@ def test_the_bounds_and_the_directories_are_read() -> None:
             "FORGEMIND_INDEXING_SECONDS": "90",
             "FORGEMIND_WORKSPACE_MEGABYTES": "64",
             "FORGEMIND_LOCAL_REPOSITORIES": "/srv/repositories",
+            "FORGEMIND_OSV_DIR": "/var/lib/forgemind/osv",
         }
     )
     assert settings.workspace_root == "/var/lib/forgemind/workspaces"
     assert settings.indexing_seconds == 90
     assert settings.workspace_megabytes == 64
     assert settings.local_repositories == "/srv/repositories"
+    assert settings.osv_dir == "/var/lib/forgemind/osv"
 
 
 @pytest.mark.parametrize(
@@ -58,7 +61,12 @@ def test_no_checkout_is_unbounded(variable: str, value: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "variable", ["FORGEMIND_WORKSPACE_ROOT", "FORGEMIND_LOCAL_REPOSITORIES"]
+    "variable",
+    [
+        "FORGEMIND_WORKSPACE_ROOT",
+        "FORGEMIND_LOCAL_REPOSITORIES",
+        "FORGEMIND_OSV_DIR",
+    ],
 )
 def test_a_directory_is_named_from_the_root(variable: str) -> None:
     """Wherever the process was started from, it is the same directory."""

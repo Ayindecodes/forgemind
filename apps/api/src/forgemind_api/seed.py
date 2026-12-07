@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session as DbSession
@@ -75,7 +76,9 @@ DEV_TOKENS: tuple[tuple[str, str, int], ...] = (
 
 
 @functools.cache
-def indexed(full_name: str, workspace_root: str | None) -> tuple[str, Survey]:
+def indexed(
+    full_name: str, workspace_root: str | None, osv_dir: str | None = None
+) -> tuple[str, Survey]:
     """The commit the simulated repository is at and what reading it finds.
     Cloned and read once per process: neither changes."""
     github = SimulatedGitHub(
@@ -88,7 +91,8 @@ def indexed(full_name: str, workspace_root: str | None) -> tuple[str, Survey]:
                 source, branch="main", root=workspace_root
             ) as checked_out,
         ):
-            return checked_out.commit, survey(checked_out.path)
+            osv = Path(osv_dir) if osv_dir else None
+            return checked_out.commit, survey(checked_out.path, osv_dir=osv)
     except RepositoryUnavailable as unavailable:
         raise SettingsError(
             f"the seed could not index {full_name}: {unavailable.reason}"
@@ -188,7 +192,9 @@ def seed(engine: Engine, settings: Settings) -> None:
             repo.index_heartbeat_at = None
             repo.index_again = False
             if was_indexed:
-                commit, found = indexed(full_name, settings.workspace_root)
+                commit, found = indexed(
+                    full_name, settings.workspace_root, settings.osv_dir
+                )
                 record_analysis(db, repo, commit, found.inspection, base)
                 record_findings(db, repo, commit, found.scans, base)
             else:
