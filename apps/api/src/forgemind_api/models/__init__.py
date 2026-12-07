@@ -25,6 +25,7 @@ from forgemind_api.models.repositories import (
     Repository,
     RepositoryAnalysis,
     SecurityFinding,
+    SourceDeclaration,
 )
 
 __all__ = [
@@ -46,6 +47,7 @@ __all__ = [
     "SecurityFinding",
     "Session",
     "SignInState",
+    "SourceDeclaration",
     "Task",
     "UsageRecord",
     "User",

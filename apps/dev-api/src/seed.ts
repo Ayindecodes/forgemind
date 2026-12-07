@@ -1,4 +1,5 @@
 import type {
+  Declaration,
   Finding,
   PullRequest,
   Repository,
@@ -126,6 +127,35 @@ function analysisFor(
       },
     ],
   };
+}
+
+function declarationsFor(
+  _repositoryId: string,
+  commit: string,
+): Declaration[] {
+  return [
+    {
+      name: 'main',
+      kind: 'function',
+      path: 'src/cli.ts',
+      line: 12,
+      commit,
+    },
+    {
+      name: 'createApp',
+      kind: 'function',
+      path: 'src/server.ts',
+      line: 18,
+      commit,
+    },
+    {
+      name: 'Budget',
+      kind: 'class',
+      path: 'src/retry.ts',
+      line: 8,
+      commit,
+    },
+  ];
 }
 
 export function seedStore(store: Store, seed: number) {
@@ -320,14 +350,12 @@ export function seedStore(store: Store, seed: number) {
   ];
   for (const item of repositories) data.repositories.set(item.id, item);
   for (const item of repositories.slice(0, 4)) {
+    const commit = item.lastAnalyzedCommit ?? 'c0ffee1';
     data.analyses.set(
       item.id,
-      analysisFor(
-        item.id,
-        item.lastAnalyzedCommit ?? 'c0ffee1',
-        item.lastAnalyzedAt ?? at(40),
-      ),
+      analysisFor(item.id, commit, item.lastAnalyzedAt ?? at(40)),
     );
+    data.declarations.set(item.id, declarationsFor(item.id, commit));
   }
 
   const gh = (
@@ -999,3 +1027,4 @@ export function seedStore(store: Store, seed: number) {
 }
 
 seedStore.analysisFor = analysisFor;
+seedStore.declarationsFor = declarationsFor;

@@ -237,6 +237,27 @@ class RepositoryAnalysisOut(Wire):
     concerns: list[ConcernOut]
 
 
+class DeclarationOut(Wire):
+    name: str = Field(min_length=1)
+    kind: Literal[
+        "function",
+        "class",
+        "variable",
+        "type",
+        "interface",
+        "enum",
+        "module",
+    ]
+    path: str = Field(min_length=1)
+    line: int = Field(ge=1)
+    commit: str = Field(min_length=1)
+
+
+class DeclarationPageOut(Wire):
+    items: list[DeclarationOut]
+    next_cursor: str | None = None
+
+
 Severity = Literal["critical", "high", "medium", "low", "info"]
 FindingStatus = Literal["open", "fixed", "dismissed"]
 

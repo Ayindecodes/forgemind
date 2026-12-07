@@ -430,6 +430,56 @@ def test_what_indexing_found_is_served_with_the_commit_it_was_found_at(
     assert analysis["modules"] and analysis["dependencies"]
     assert {d["vulnerable"] for d in analysis["dependencies"]} == {False}
     assert "nothing in the repository was run" in analysis["summary"]
+    assert "source index covers" in analysis["summary"]
+
+
+def test_a_declaration_is_found_by_name_at_the_indexed_commit(
+    client: TestClient,
+) -> None:
+    workers = listed(client, "forgemind/workers")
+    response = client.get(
+        f"/repositories/{workers['id']}/declarations",
+        params={"name": "main"},
+        headers=REVIEWER,
+    )
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert page["nextCursor"] is None
+    assert page["items"]
+    for item in page["items"]:
+        assert item["name"] == "main"
+        assert item["commit"] == workers["lastAnalyzedCommit"]
+        assert item["kind"] in {
+            "function",
+            "class",
+            "variable",
+            "type",
+            "interface",
+            "enum",
+            "module",
+        }
+        assert item["path"] and item["line"] >= 1
+    assert any(
+        item["path"] == "src/workers/cli.py" and item["kind"] == "function"
+        for item in page["items"]
+    )
+    missing = client.get(
+        f"/repositories/{workers['id']}/declarations",
+        params={"name": "no_such_symbol_zzzz"},
+        headers=OWNER,
+    )
+    assert missing.status_code == 200
+    assert missing.json() == {"items": [], "nextCursor": None}
+    never = listed(client, "acme/legacy-portal")
+    refused = client.get(
+        f"/repositories/{never['id']}/declarations",
+        params={"name": "main"},
+        headers=OWNER,
+    )
+    assert refused.status_code == 404
+    assert refused.json()["error"]["message"] == (
+        "This repository has not been indexed yet"
+    )
 
 
 def test_a_repository_in_error_still_says_what_was_found_in_it(

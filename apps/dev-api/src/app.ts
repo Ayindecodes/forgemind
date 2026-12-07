@@ -4,6 +4,7 @@ import {
   CreateOrganization,
   CreateTask,
   DATA_SOURCE_HEADER,
+  DeclarationQuery,
   GITHUB_PROVIDER_HEADER,
   endpoints,
   EventQuery,
@@ -280,6 +281,13 @@ export function createApp(store: Store) {
   app.get(e.repositoryAnalysis.path, (c) =>
     c.json(store.analysis(org(c).orgId, id(c))),
   );
+  app.get(e.repositoryDeclarations.path, (c) => {
+    const { name } = query(c, DeclarationQuery);
+    return c.json({
+      items: store.declarations(org(c).orgId, id(c), name),
+      nextCursor: null,
+    });
+  });
 
   /* Tasks and runs */
 

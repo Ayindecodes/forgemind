@@ -37,10 +37,16 @@ from forgemind_api.findings import record_findings
 from forgemind_api.github import GitHubProvider
 from forgemind_api.inspection import Inspection
 from forgemind_api.leases import Heartbeat, Sessions, new_worker_id
-from forgemind_api.models import GitHubInstallation, Repository, RepositoryAnalysis
+from forgemind_api.models import (
+    GitHubInstallation,
+    Repository,
+    RepositoryAnalysis,
+    SourceDeclaration,
+)
 from forgemind_api.queue import Dispatcher
 from forgemind_api.scanning import Scanned
 from forgemind_api.settings import Settings
+from forgemind_api.source_index import SourceIndex
 from forgemind_api.survey import survey
 from forgemind_api.workspace import RepositoryUnavailable
 
@@ -308,10 +314,41 @@ def record_analysis(
         analysis.analyzed_at = at
         analysis.summary = inspection.summary
         analysis.data = inspection.data
+    record_declarations(db, repo, commit, inspection.source_index)
     repo.languages = inspection.languages
     repo.last_analyzed_commit = commit
     repo.last_analyzed_at = at
     return analysis
+
+
+def record_declarations(
+    db: DbSession,
+    repo: Repository,
+    commit: str,
+    source: SourceIndex | None,
+) -> None:
+    """Replaces the declaration rows for `commit` with what the index found."""
+    existing = db.scalars(
+        select(SourceDeclaration).where(
+            SourceDeclaration.repository_id == repo.id,
+            SourceDeclaration.commit == commit,
+        )
+    ).all()
+    for row in existing:
+        db.delete(row)
+    if source is None:
+        return
+    for declaration in source.declarations:
+        db.add(
+            SourceDeclaration(
+                repository_id=repo.id,
+                commit=commit,
+                name=declaration.name,
+                kind=declaration.kind,
+                path=declaration.path,
+                line=declaration.line,
+            )
+        )
 
 
 def conclude(

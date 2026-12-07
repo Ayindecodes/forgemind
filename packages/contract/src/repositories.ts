@@ -98,7 +98,30 @@ export const RepositoryAnalysis = z.object({
   ),
 });
 
+/** A top-level declaration found by parsing source at an indexed commit. */
+export const Declaration = z.object({
+  name: z.string().min(1),
+  kind: z.enum([
+    'function',
+    'class',
+    'variable',
+    'type',
+    'interface',
+    'enum',
+    'module',
+  ]),
+  path: z.string().min(1),
+  line: z.int().min(1),
+  commit: z.string().min(1),
+});
+
+export const DeclarationQuery = z.object({
+  name: z.string().trim().min(1),
+});
+
 export type ConnectionStatus = z.infer<typeof ConnectionStatus>;
 export type Repository = z.infer<typeof Repository>;
 export type ConnectRepository = z.infer<typeof ConnectRepository>;
 export type RepositoryAnalysis = z.infer<typeof RepositoryAnalysis>;
+export type Declaration = z.infer<typeof Declaration>;
+export type DeclarationQuery = z.infer<typeof DeclarationQuery>;

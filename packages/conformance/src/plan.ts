@@ -71,6 +71,13 @@ export const plan: Probe[] = [
     }),
   },
   {
+    key: 'repositoryDeclarations',
+    build: (context) => ({
+      params: { id: need(context, 'repositoryId', 'a connected repository') },
+      query: { name: 'main' },
+    }),
+  },
+  {
     key: 'tasks',
     build: () => ({ query: { limit: '100' } }),
     // A seeded store playing its runs to the end still has some in flight

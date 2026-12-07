@@ -29,6 +29,14 @@ from forgemind_api.lockfiles import (
     pin_key,
     read_lockfiles,
 )
+from forgemind_api.source_index import (
+    SourceIndex,
+    fan_in_by_path,
+    index_tree,
+    measured_sentence,
+    parse_concerns,
+    rank_modules_by_imports,
+)
 
 # The most files one inspection looks at, and the most it reads of any one.
 MAX_FILES = 50_000
@@ -320,11 +328,16 @@ EMPHASIS = re.compile(
 class Inspection:
     """What one inspection found. `data` is the rest of the contract's
     analysis: frameworks, entryPoints, modules, dependencies, testCommands,
-    buildCommands, documentation and concerns."""
+    buildCommands, documentation and concerns.
+
+    `source_index` holds parsed declarations and imports for the commit; it
+    is stored separately so a declaration can be found by name.
+    """
 
     languages: list[dict[str, Any]]
     summary: str
     data: dict[str, Any]
+    source_index: SourceIndex | None = None
 
 
 @dataclass(frozen=True)
@@ -434,7 +447,10 @@ def inspect_tree(root: Path, max_files: int = MAX_FILES) -> Inspection:
     reading.read_all()
     languages = language_shares(tree, code)
     modules = module_list(tree, code)
+    source = index_tree(tree)
+    modules = rank_modules_by_imports(modules, code, fan_in_by_path(source))
     documentation = documents(tree)
+    concerns = [*reading.concerns(), *parse_concerns(source)]
     data: dict[str, Any] = {
         "frameworks": reading.frameworks[:MAX_FRAMEWORKS],
         "entryPoints": [
@@ -446,12 +462,13 @@ def inspect_tree(root: Path, max_files: int = MAX_FILES) -> Inspection:
         "testCommands": reading.tests[:MAX_COMMANDS],
         "buildCommands": reading.builds[:MAX_COMMANDS],
         "documentation": documentation,
-        "concerns": reading.concerns(),
+        "concerns": concerns,
     }
     return Inspection(
         languages=languages,
-        summary=summarise(tree, code, languages, reading),
+        summary=summarise(tree, code, languages, reading, source),
         data=data,
+        source_index=source,
     )
 
 
@@ -1635,6 +1652,7 @@ def summarise(
     code: dict[str, str],
     languages: list[dict[str, Any]],
     reading: Reading,
+    source: SourceIndex | None = None,
 ) -> str:
     """A few sentences, each one a count or a declaration read from the tree."""
     size = sum(tree.sizes[path] for path in code)
@@ -1697,6 +1715,8 @@ def summarise(
         sentences.append("Its manifests declare no dependencies.")
     else:
         sentences.append("No dependency manifest was found.")
+    if source is not None and not source.empty:
+        sentences.append(measured_sentence(source))
     if not reading.tests:
         sentences.append("No test command was found.")
     sentences.append(
