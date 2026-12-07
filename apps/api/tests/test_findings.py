@@ -659,3 +659,10 @@ def test_dismiss_requires_a_reason_and_a_future_until(client: TestClient) -> Non
     )
     assert past.status_code == 400
     assert past.json()["error"]["code"] == "invalid"
+    naive = client.post(
+        f"/findings/{finding['id']}/dismiss",
+        json={"reason": "no zone", "until": "2030-01-01T00:00:00"},
+        headers=OWNER,
+    )
+    assert naive.status_code == 400
+    assert naive.json()["error"]["code"] == "invalid"

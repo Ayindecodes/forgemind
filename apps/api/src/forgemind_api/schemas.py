@@ -293,6 +293,13 @@ class DismissFindingIn(Wire):
             raise ValueError("must not be empty")
         return value
 
+    @field_validator("until")
+    @classmethod
+    def _aware_until(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("must include a timezone")
+        return value
+
 
 class ConnectRepositoryIn(Wire):
     github_id: int
