@@ -172,7 +172,16 @@ JS_HTML = re.compile(
     r"""\.innerHTML\s*=|dangerouslySetInnerHTML\s*=|document\.write\s*\("""
 )
 JS_SQL = re.compile(
-    r"""\.(?:query|execute|raw)\s*\(\s*(?:`[^`]*\$\{|['"][^'"]*(?:\+|\$\{))"""
+    r"""\.(?:query|execute|raw)\s*\(\s*(?:"""
+    r"""`[^`]*\$\{|"""
+    r"""['"][^'"]*['"]\s*\+|"""
+    r"""['"][^'"]*\$\{)"""
+)
+# Comments and ordinary string interiors are blanked (length preserved) so
+# regex rules do not fire on non-executable text. Template literals stay.
+JS_NOISE = re.compile(
+    r"""(?P<block>/\*[\s\S]*?\*/)|(?P<line>//[^\n]*)|"""
+    r"""(?P<double>"(?:\\.|[^"\\])*")|(?P<single>'(?:\\.|[^'\\])*')"""
 )
 
 
@@ -281,12 +290,13 @@ def _python_call(path: str, node: ast.Call) -> list[Raised]:
 
 
 def javascript_findings(path: str, text: str) -> list[Raised]:
+    surface = _js_code_surface(text)
     found: list[Raised] = []
-    for match in JS_EVAL.finditer(text):
+    for match in JS_EVAL.finditer(surface):
         found.append(
             _raise("code-eval", path, _line(text, match.start()), "eval/Function")
         )
-    for match in JS_SHELL.finditer(text):
+    for match in JS_SHELL.finditer(surface):
         found.append(
             _raise(
                 "shell-command",
@@ -295,11 +305,16 @@ def javascript_findings(path: str, text: str) -> list[Raised]:
                 "child_process.exec",
             )
         )
-    for match in JS_TLS.finditer(text):
+    for match in JS_TLS.finditer(surface):
         found.append(
-            _raise("tls-verify-off", path, _line(text, match.start()), match.group(0))
+            _raise(
+                "tls-verify-off",
+                path,
+                _line(text, match.start()),
+                match.group(0).strip(),
+            )
         )
-    for match in JS_HTML.finditer(text):
+    for match in JS_HTML.finditer(surface):
         found.append(
             _raise(
                 "html-assignment",
@@ -308,7 +323,7 @@ def javascript_findings(path: str, text: str) -> list[Raised]:
                 match.group(0).strip(),
             )
         )
-    for match in JS_SQL.finditer(text):
+    for match in JS_SQL.finditer(surface):
         found.append(
             _raise(
                 "sql-from-text",
@@ -320,6 +335,19 @@ def javascript_findings(path: str, text: str) -> list[Raised]:
     return found
 
 
+def _js_code_surface(text: str) -> str:
+    """Blanks comments and ordinary string interiors; keeps length and newlines."""
+
+    def blank(match: re.Match[str]) -> str:
+        chunk = match.group(0)
+        if match.lastgroup in {"double", "single"}:
+            interior = "".join("\n" if ch == "\n" else " " for ch in chunk[1:-1])
+            return f"{chunk[0]}{interior}{chunk[-1]}"
+        return "".join("\n" if ch == "\n" else " " for ch in chunk)
+
+    return JS_NOISE.sub(blank, text)
+
+
 def _raise(rule_id: str, path: str, line: int, mark: str) -> Raised:
     rule = RULES[rule_id]
     claim = (
@@ -327,7 +355,7 @@ def _raise(rule_id: str, path: str, line: int, mark: str) -> Raised:
         if rule.claim == "weakness"
         else "This match is a lead: confirm whether the value is attacker-controlled."
     )
-    digest = hashlib.sha256(f"{rule_id}\0{path}\0{mark}".encode()).hexdigest()
+    digest = hashlib.sha256(f"{rule_id}\0{path}\0{line}\0{mark}".encode()).hexdigest()
     return Raised(
         rule=rule.id,
         identity=digest,
@@ -366,10 +394,14 @@ def _keyword_false(node: ast.Call, name: str) -> bool:
 
 
 def _has_safe_loader(node: ast.Call) -> bool:
+    loaders: list[ast.AST] = []
+    if len(node.args) >= 2:
+        loaders.append(node.args[1])
     for keyword in node.keywords:
-        if keyword.arg != "Loader":
-            continue
-        name = _call_name(keyword.value)
+        if keyword.arg == "Loader":
+            loaders.append(keyword.value)
+    for loader in loaders:
+        name = _call_name(loader)
         if name.endswith("SafeLoader") or name.endswith("CSafeLoader"):
             return True
     return False

@@ -88,8 +88,29 @@ def test_yaml_load_without_safe_loader_raises(tmp_path: Path) -> None:
         tmp_path / "safe",
         {"x.py": "import yaml\nyaml.safe_load(raw)\n"},
     )
+    positional = rules_of(
+        tmp_path / "positional",
+        {"x.py": "import yaml\nyaml.load(raw, yaml.SafeLoader)\n"},
+    )
+    keyword = rules_of(
+        tmp_path / "keyword",
+        {"x.py": "import yaml\nyaml.load(raw, Loader=yaml.SafeLoader)\n"},
+    )
     assert weak == ["unsafe-deserialize"]
     assert safe == []
+    assert positional == []
+    assert keyword == []
+
+
+def test_two_same_calls_in_one_file_are_distinct_findings(tmp_path: Path) -> None:
+    found = scan_static(
+        tree(
+            tmp_path,
+            {"run.py": "import os\nos.system('a')\nos.system('b')\n"},
+        )
+    )
+    assert [raised.line for raised in found.raised] == [2, 3]
+    assert found.raised[0].identity != found.raised[1].identity
 
 
 def test_verify_false_raises_and_default_does_not(tmp_path: Path) -> None:
@@ -139,6 +160,29 @@ def test_js_eval_and_exec_raise(tmp_path: Path) -> None:
     ) == ["shell-command"]
     safe_exec = "const { execFile } = require('child_process');\nexecFile(bin);\n"
     assert rules_of(tmp_path / "file", {"a.js": safe_exec}) == []
+
+
+def test_js_comments_and_strings_do_not_raise(tmp_path: Path) -> None:
+    assert (
+        rules_of(
+            tmp_path / "comment",
+            {"a.js": "// eval(code)\nconst x = 'eval(y)';\n/* exec(z) */\n"},
+        )
+        == []
+    )
+
+
+def test_js_sql_concat_after_string_raises(tmp_path: Path) -> None:
+    weak = rules_of(
+        tmp_path / "weak",
+        {"a.js": 'db.query("SELECT * FROM t WHERE id = " + userId);\n'},
+    )
+    safe = rules_of(
+        tmp_path / "safe",
+        {"a.js": "db.query('SELECT * FROM t WHERE id = $1', [userId]);\n"},
+    )
+    assert weak == ["sql-from-text"]
+    assert safe == []
 
 
 def test_findings_carry_rule_path_and_line(tmp_path: Path) -> None:

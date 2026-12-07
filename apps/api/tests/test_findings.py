@@ -659,7 +659,11 @@ def test_a_reviewer_cannot_dismiss_a_finding(client: TestClient) -> None:
 
 def test_dismiss_requires_a_reason_and_a_future_until(client: TestClient) -> None:
     workers = repositories(client, OWNER)["forgemind/workers"]
-    [finding] = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    [finding] = [
+        item
+        for item in findings(client, OWNER, repositoryId=workers["id"], status="open")
+        if item["location"]["path"] == "deploy/staging.pem"
+    ]
     empty = client.post(
         f"/findings/{finding['id']}/dismiss",
         json={"reason": "   "},
