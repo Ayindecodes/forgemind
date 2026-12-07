@@ -19,6 +19,7 @@ import { SkeletonText } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Status, type StatusValue } from '@/components/ui/status';
 import { ApiRequestError, request } from '@/lib/api-client';
+import { fetchAllFindings } from '@/lib/findings-pages';
 import { formatRelative } from '@/lib/format';
 import {
   analysisToMarkdown,
@@ -81,8 +82,7 @@ export function RepositoryDetail({ id }: { id: string }) {
   });
   const findings = useQuery({
     queryKey: ['repository-findings', id],
-    queryFn: ({ signal }) =>
-      request('findings', { query: { repositoryId: id, limit: 200 }, signal }),
+    queryFn: ({ signal }) => fetchAllFindings({ repositoryId: id, signal }),
   });
 
   if (repository.isPending) {
@@ -206,7 +206,7 @@ export function RepositoryDetail({ id }: { id: string }) {
         <AnalysisReport
           repository={repo}
           report={report}
-          findings={findings.data?.items ?? []}
+          findings={findings.data ?? []}
           findingsPending={findings.isPending}
           findingsError={Boolean(findings.error)}
           reindexing={repo.status === 'analyzing'}
@@ -217,9 +217,7 @@ export function RepositoryDetail({ id }: { id: string }) {
         <Panel
           id="findings"
           title={
-            findings.data
-              ? `Findings (${findings.data.items.length})`
-              : 'Findings'
+            findings.data ? `Findings (${findings.data.length})` : 'Findings'
           }
           testId="repository-findings"
         >
@@ -229,13 +227,13 @@ export function RepositoryDetail({ id }: { id: string }) {
             <p className="px-4 py-3 text-sm text-error-fg">
               Could not load findings.
             </p>
-          ) : findings.data.items.length === 0 ? (
+          ) : findings.data.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-fg-secondary">
               No findings on this repository.
             </p>
           ) : (
             <ul className="divide-y divide-line">
-              {findings.data.items.map((finding) => (
+              {findings.data.map((finding) => (
                 <li
                   key={finding.id}
                   className="flex flex-col gap-1 px-4 py-2.5 text-sm"
@@ -356,6 +354,7 @@ function AnalysisReport({
   const otherConcerns = report.concerns.filter(
     (concern) => !isCoverageConcern(concern),
   );
+  const findingsReady = !findingsPending && !findingsError;
   const markdown = () => analysisToMarkdown(repository, report, findings);
   const filename = `${repository.fullName.replace('/', '-')}-${shortCommit(report.commit)}.md`;
 
@@ -393,12 +392,17 @@ function AnalysisReport({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <CopyButton label="Copy as Markdown" text={markdown} />
+          <CopyButton
+            label="Copy as Markdown"
+            text={markdown}
+            disabled={!findingsReady}
+          />
           <Button
             size="sm"
             variant="secondary"
             icon={<Download />}
             data-testid="download-report"
+            disabled={!findingsReady}
             onClick={() =>
               downloadText(filename, markdown(), 'text/markdown;charset=utf-8')
             }

@@ -49,7 +49,7 @@ test.describe('the repository detail', () => {
       'Not looked at',
     ])
       await expect(analysis.locator(`[data-row="${title}"]`)).toBeVisible();
-    await expect(analysis.getByTestId('download-report')).toBeVisible();
+    await expect(analysis.getByTestId('download-report')).toBeEnabled();
     await expect(analysis.getByTestId('analysis-scanners')).toBeVisible();
     const coverage = served.concerns.filter((concern) => {
       const text = `${concern.title} ${concern.detail}`.toLowerCase();

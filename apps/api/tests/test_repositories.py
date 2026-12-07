@@ -25,6 +25,7 @@ from forgemind_api.settings import Settings
 from tests.gitrepos import ENVIRONMENT, repository
 from tests.helpers import newcomer, session_for
 from tests.test_simulated_repositories import API_COMMIT, FOUND
+from tests.workers import OSV_FIXTURE
 
 OWNER = {"cookie": "fm_session=dev-owner"}
 REVIEWER = {"cookie": "fm_session=dev-reviewer"}
@@ -48,6 +49,7 @@ def app(database_url: str, engine: Engine) -> Iterator[FastAPI]:
         database_url=database_url,
         web_origin=WEB,
         github_webhook_secret=SECRET,
+        osv_dir=str(OSV_FIXTURE),
     )
     seed(engine, settings)
     app = create_app(settings)
