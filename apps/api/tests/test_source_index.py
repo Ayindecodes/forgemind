@@ -59,6 +59,11 @@ class Worker:
     ]
 
 
+def test_python_chained_assignment_is_one_declaration() -> None:
+    declarations, _ = parse_python("a.py", "X = X = 1\n")
+    assert declarations == [Declaration("X", "variable", "a.py", 1)]
+
+
 def test_javascript_exports_imports_and_types() -> None:
     text = """\
 import { helper } from './helper';
@@ -90,6 +95,21 @@ class Hidden {}
         "./types",
         "../lib/util",
     }
+
+
+def test_nested_javascript_functions_are_not_indexed() -> None:
+    text = """\
+export function outer() {
+  function inner() {}
+  const nested = () => {};
+  class Hidden {}
+}
+
+function top() {}
+"""
+    declarations, _ = parse_javascript("src/mod.ts", text)
+    names = {item.name for item in declarations}
+    assert names == {"outer", "top"}
 
 
 def test_index_resolves_relative_imports_and_ranks_modules(tmp_path: Path) -> None:

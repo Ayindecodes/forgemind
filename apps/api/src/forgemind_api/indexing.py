@@ -338,7 +338,12 @@ def record_declarations(
         db.delete(row)
     if source is None:
         return
+    seen: set[tuple[str, str, int]] = set()
     for declaration in source.declarations:
+        key = (declaration.name, declaration.path, declaration.line)
+        if key in seen:
+            continue
+        seen.add(key)
         db.add(
             SourceDeclaration(
                 repository_id=repo.id,

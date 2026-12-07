@@ -61,30 +61,32 @@ def language_of(path: str) -> str | None:
     return None
 
 
-# JS/TS import forms.
+# JS/TS forms at column 0 only: nested bodies are out of scope for this index.
 JS_FROM_IMPORT = re.compile(
-    r"""(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?['"]([^'"]+)['"]"""
+    r"""(?:^|\n)(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?['"]([^'"]+)['"]"""
 )
-JS_SIDE_EFFECT = re.compile(r"""(?:^|\n)\s*import\s+['"]([^'"]+)['"]""")
-JS_REQUIRE = re.compile(r"""require\s*\(\s*['"]([^'"]+)['"]\s*\)""")
+JS_SIDE_EFFECT = re.compile(r"""(?:^|\n)import\s+['"]([^'"]+)['"]""")
+JS_REQUIRE = re.compile(
+    r"""(?:^|\n)(?:(?:const|let|var)\s+\w+\s*=\s*)?require\s*\(\s*['"]([^'"]+)['"]\s*\)"""
+)
 JS_EXPORT_FUNCTION = re.compile(
-    r"""(?:^|\n)\s*export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)"""
+    r"""(?:^|\n)export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)"""
 )
 JS_EXPORT_CLASS = re.compile(
-    r"""(?:^|\n)\s*export\s+(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"""
+    r"""(?:^|\n)export\s+(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"""
 )
 JS_EXPORT_CONST = re.compile(
-    r"""(?:^|\n)\s*export\s+(?:declare\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)"""
+    r"""(?:^|\n)export\s+(?:declare\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)"""
 )
 JS_EXPORT_TYPE = re.compile(
-    r"""(?:^|\n)\s*export\s+(?:declare\s+)?(?:type|interface|enum)\s+([A-Za-z_$][\w$]*)"""
+    r"""(?:^|\n)export\s+(?:declare\s+)?(?:type|interface|enum)\s+([A-Za-z_$][\w$]*)"""
 )
 JS_FUNCTION = re.compile(
-    r"""(?:^|\n)\s*(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("""
+    r"""(?:^|\n)(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("""
 )
-JS_CLASS = re.compile(r"""(?:^|\n)\s*class\s+([A-Za-z_$][\w$]*)\b""")
+JS_CLASS = re.compile(r"""(?:^|\n)class\s+([A-Za-z_$][\w$]*)\b""")
 JS_CONST = re.compile(
-    r"""(?:^|\n)\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*="""
+    r"""(?:^|\n)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*="""
 )
 
 
@@ -195,8 +197,12 @@ def parse_python(path: str, text: str) -> tuple[list[Declaration], list[ImportRe
         elif isinstance(node, ast.ClassDef):
             declarations.append(Declaration(node.name, "class", path, node.lineno))
         elif isinstance(node, ast.Assign):
+            seen: set[str] = set()
             for target in node.targets:
                 for name in _python_names(target):
+                    if name in seen:
+                        continue
+                    seen.add(name)
                     declarations.append(
                         Declaration(name, "variable", path, node.lineno)
                     )

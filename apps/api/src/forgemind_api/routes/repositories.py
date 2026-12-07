@@ -174,8 +174,13 @@ def repository_declarations(
     name: Annotated[str, Query(min_length=1, description="Declaration name")],
 ) -> DeclarationPageOut:
     """Declarations of `name` at the commit the repository was last indexed at."""
+    trimmed = name.strip()
+    if not trimmed:
+        raise ApiFailure(
+            "invalid", "Invalid query", details={"name": "must not be empty"}
+        )
     repo = service.repository_of(db, require_org(current), id)
-    commit, rows = service.declarations_named(db, repo, name)
+    commit, rows = service.declarations_named(db, repo, trimmed)
     return DeclarationPageOut(
         items=[
             DeclarationOut(
