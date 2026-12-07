@@ -1,4 +1,5 @@
 import type {
+  Finding,
   Member,
   Notification,
   Repository,
@@ -111,7 +112,31 @@ export const plan: Probe[] = [
       params: { id: need(context, 'finishedRunId', 'a finished run') },
     }),
   },
-  { key: 'findings', build: () => ({ query: { limit: '50' } }) },
+  {
+    key: 'findings',
+    build: () => ({ query: { limit: '50' } }),
+    after: (context, data) => {
+      const open = (data as Page<Finding>).items.find(
+        (finding) => finding.status === 'open',
+      );
+      if (open) context.openFindingId = open.id;
+    },
+  },
+  {
+    key: 'dismissFinding',
+    build: (context) => ({
+      params: { id: need(context, 'openFindingId', 'an open finding') },
+      body: { reason: 'Conformance harness sets it aside briefly.' },
+    }),
+  },
+  {
+    key: 'reopenFinding',
+    build: (context) => ({
+      params: {
+        id: need(context, 'openFindingId', 'the finding just dismissed'),
+      },
+    }),
+  },
   { key: 'pullRequests', build: () => ({ query: { limit: '50' } }) },
   {
     key: 'notifications',

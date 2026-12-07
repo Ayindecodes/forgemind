@@ -1201,6 +1201,76 @@ export function createStore(options: StoreOptions = {}) {
         .filter((item) => !filter.status || item.status === filter.status)
         .sort((a, b) => order[a.severity] - order[b.severity]);
     },
+    finding(orgId: string, findingId: string): Finding {
+      const found = data.findings.get(findingId);
+      const repos = new Set(store.repositories(orgId).map(({ id }) => id));
+      if (!found || !repos.has(found.repositoryId)) {
+        throw new ApiFailure('not_found', 'No such finding');
+      }
+      return found;
+    },
+    dismissFinding(
+      session: Session,
+      findingId: string,
+      input: { reason: string; until?: string | null },
+    ): Finding {
+      const organizationId = requireOrg(session);
+      requireRole(session, ['owner', 'admin', 'developer']);
+      const current = store.finding(organizationId, findingId);
+      if (current.status !== 'open') {
+        throw new ApiFailure(
+          'conflict',
+          'Only an open finding can be dismissed',
+        );
+      }
+      if (input.until && Date.parse(input.until) <= now().getTime()) {
+        throw new ApiFailure('invalid', 'Dismiss until must be in the future');
+      }
+      const updated: Finding = {
+        ...current,
+        status: 'dismissed',
+        fixedCommit: null,
+        dismissedAt: now().toISOString(),
+        dismissedById: session.user.id,
+        dismissedByName: session.user.name,
+        dismissReason: input.reason,
+        dismissUntil: input.until ?? null,
+      };
+      data.findings.set(findingId, updated);
+      audit(organizationId, session.user, 'finding.dismissed', {
+        type: 'finding',
+        id: findingId,
+        label: current.title,
+      });
+      return updated;
+    },
+    reopenFinding(session: Session, findingId: string): Finding {
+      const organizationId = requireOrg(session);
+      requireRole(session, ['owner', 'admin', 'developer']);
+      const current = store.finding(organizationId, findingId);
+      if (current.status !== 'dismissed') {
+        throw new ApiFailure(
+          'conflict',
+          'Only a dismissed finding can be reopened',
+        );
+      }
+      const updated: Finding = {
+        ...current,
+        status: 'open',
+        dismissedAt: null,
+        dismissedById: null,
+        dismissedByName: null,
+        dismissReason: null,
+        dismissUntil: null,
+      };
+      data.findings.set(findingId, updated);
+      audit(organizationId, session.user, 'finding.reopened', {
+        type: 'finding',
+        id: findingId,
+        label: current.title,
+      });
+      return updated;
+    },
     pullRequests: (orgId: string) =>
       [...data.pullRequests.values()]
         .filter((pr) => data.tasks.get(pr.taskId)?.organizationId === orgId)

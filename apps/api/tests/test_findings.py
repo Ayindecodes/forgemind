@@ -192,10 +192,28 @@ def test_a_dismissed_finding_stays_dismissed(
     record_findings(session, repo, FIRST, scans(raised()), AT)
     [finding] = findings_of(session, repo).values()
     finding.status = "dismissed"
+    finding.dismiss_reason = "accepted risk"
     record_findings(session, repo, SECOND, scans(raised(line=2)), AT)
     assert (finding.status, finding.commit, finding.line) == ("dismissed", SECOND, 2)
     assert record_findings(session, repo, THIRD, scans(), AT) == counts()
     assert (finding.status, finding.fixed_commit) == ("dismissed", None)
+
+
+def test_an_expired_dismissal_is_open_again_on_the_next_index(
+    session: Session, repo: Repository
+) -> None:
+    record_findings(session, repo, FIRST, scans(raised()), AT)
+    [finding] = findings_of(session, repo).values()
+    finding.status = "dismissed"
+    finding.dismiss_reason = "temporary"
+    finding.dismiss_until = AT + timedelta(hours=1)
+    later = AT + timedelta(hours=2)
+    assert record_findings(session, repo, SECOND, scans(raised(line=4)), later) == (
+        counts(found_again=1)
+    )
+    assert finding.status == "open"
+    assert finding.dismiss_reason is None and finding.dismiss_until is None
+    assert (finding.commit, finding.line) == (SECOND, 4)
 
 
 def test_a_key_moved_to_another_file_is_found_there_and_closed_where_it_was(
@@ -329,7 +347,14 @@ def test_a_key_committed_to_a_repository_is_listed_at_its_commit_and_line(
         "status",
         "fixedCommit",
         "detectedAt",
+        "dismissedAt",
+        "dismissedById",
+        "dismissedByName",
+        "dismissReason",
+        "dismissUntil",
     }
+    assert finding["dismissedAt"] is None
+    assert finding["dismissReason"] is None
     assert finding["repositoryId"] == workers["id"]
     assert finding["commit"] == workers["lastAnalyzedCommit"]
     assert finding["location"] == {"path": "deploy/staging.pem", "line": 1}
@@ -553,3 +578,91 @@ def test_a_disconnected_repositorys_findings_are_neither_listed_nor_counted(
         with Session(engine) as db, db.begin():
             db.get_one(Repository, two).status = "connected"
     assert client.get(f"/repositories/{two}", headers=riley).json()["openFindings"] == 1
+
+
+# --- dismiss and reopen
+
+
+def test_an_owner_dismisses_and_reopens_a_finding_with_an_audit_trail(
+    client: TestClient,
+) -> None:
+    workers = repositories(client, OWNER)["forgemind/workers"]
+    [finding] = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    until = (datetime.now(UTC) + timedelta(days=7)).strftime("%Y-%m-%dT12:00:00Z")
+    dismissed = client.post(
+        f"/findings/{finding['id']}/dismiss",
+        json={"reason": "Accepted risk for staging only", "until": until},
+        headers=OWNER,
+    )
+    assert dismissed.status_code == 200, dismissed.text
+    body = dismissed.json()
+    assert body["status"] == "dismissed"
+    assert body["dismissReason"] == "Accepted risk for staging only"
+    assert body["dismissUntil"] == until
+    assert body["dismissedByName"]
+    assert body["dismissedById"]
+    assert body["dismissedAt"].endswith("Z")
+    assert (
+        client.get(f"/repositories/{workers['id']}", headers=OWNER).json()[
+            "openFindings"
+        ]
+        == 0
+    )
+    assert findings(client, OWNER, repositoryId=workers["id"], status="open") == []
+    [listed] = findings(client, OWNER, repositoryId=workers["id"], status="dismissed")
+    assert listed["dismissReason"] == "Accepted risk for staging only"
+    latest = client.get("/audit", headers=OWNER).json()["items"][0]
+    assert latest["action"] == "finding.dismissed"
+    assert latest["target"]["id"] == finding["id"]
+
+    reopened = client.post(f"/findings/{finding['id']}/reopen", headers=OWNER)
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["status"] == "open"
+    assert reopened.json()["dismissReason"] is None
+    assert (
+        client.get(f"/repositories/{workers['id']}", headers=OWNER).json()[
+            "openFindings"
+        ]
+        == 1
+    )
+    assert client.get("/audit", headers=OWNER).json()["items"][0]["action"] == (
+        "finding.reopened"
+    )
+
+
+def test_a_reviewer_cannot_dismiss_a_finding(client: TestClient) -> None:
+    reviewer = {"cookie": "fm_session=dev-reviewer"}
+    workers = repositories(client, OWNER)["forgemind/workers"]
+    [finding] = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    refused = client.post(
+        f"/findings/{finding['id']}/dismiss",
+        json={"reason": "not my call"},
+        headers=reviewer,
+    )
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "forbidden"
+
+
+def test_dismiss_requires_a_reason_and_a_future_until(client: TestClient) -> None:
+    workers = repositories(client, OWNER)["forgemind/workers"]
+    [finding] = findings(client, OWNER, repositoryId=workers["id"], status="open")
+    empty = client.post(
+        f"/findings/{finding['id']}/dismiss",
+        json={"reason": "   "},
+        headers=OWNER,
+    )
+    assert empty.status_code == 400
+    past = client.post(
+        f"/findings/{finding['id']}/dismiss",
+        json={"reason": "too late", "until": "2020-01-01T00:00:00Z"},
+        headers=OWNER,
+    )
+    assert past.status_code == 400
+    assert past.json()["error"]["code"] == "invalid"
+    naive = client.post(
+        f"/findings/{finding['id']}/dismiss",
+        json={"reason": "no zone", "until": "2030-01-01T00:00:00"},
+        headers=OWNER,
+    )
+    assert naive.status_code == 400
+    assert naive.json()["error"]["code"] == "invalid"

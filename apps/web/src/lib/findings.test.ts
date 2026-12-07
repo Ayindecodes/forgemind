@@ -26,6 +26,11 @@ const finding = (
   tool: 'semgrep',
   status,
   detectedAt: `2026-11-0${id.length}T12:00:00Z`,
+  dismissedAt: null,
+  dismissedById: null,
+  dismissedByName: null,
+  dismissReason: null,
+  dismissUntil: null,
 });
 
 const all = [

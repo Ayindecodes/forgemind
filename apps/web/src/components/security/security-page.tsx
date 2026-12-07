@@ -1,20 +1,27 @@
 'use client';
 
 import type { Finding, Repository, Severity } from '@forgemind/contract';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Search } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 
 import { PageHeader } from '@/components/shell/page-header';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import {
+  ConfirmDialog,
+  Dialog,
+  DialogClose,
+  DialogContent,
+} from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
+import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectItem } from '@/components/ui/select';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
-import { request } from '@/lib/api-client';
+import { ApiRequestError, request } from '@/lib/api-client';
 import {
   categoryLabels,
   confidenceLabels,
@@ -23,8 +30,11 @@ import {
   splitByConfidence,
 } from '@/lib/findings';
 import { formatRelative } from '@/lib/format';
-import { useRepositories } from '@/lib/queries';
+import { keys, useRepositories, useSession } from '@/lib/queries';
 import { codeHref, shortCommit } from '@/lib/repositories';
+import { toast } from '@/lib/toast';
+
+const TRIAGERS = ['owner', 'admin', 'developer'];
 
 /*
  * Every finding across the organisation's repositories. Confirmed findings
@@ -44,7 +54,7 @@ const severities: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
 export function SecurityPage() {
   const findings = useQuery({
-    queryKey: ['findings', 'all'],
+    queryKey: [...keys.findings, 'all'],
     queryFn: ({ signal }) =>
       request('findings', { query: { limit: 200 }, signal }),
   });
@@ -140,7 +150,7 @@ export function SecurityPage() {
           </Select>
         </div>
         <Switch
-          label="Show fixed"
+          label="Show fixed or dismissed"
           checked={showFixed}
           onCheckedChange={setShowFixed}
           data-testid="show-fixed"
@@ -279,6 +289,7 @@ function FindingCard({
       data-testid={`finding-${finding.id}`}
       data-confidence={finding.confidence}
       data-severity={finding.severity}
+      data-status={finding.status}
       className="flex flex-col gap-2 px-4 py-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -296,6 +307,7 @@ function FindingCard({
             </span>
           </span>
         )}
+        <FindingActions finding={finding} />
       </div>
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[7rem_minmax(0,1fr)]">
         <Term>Where</Term>
@@ -359,9 +371,173 @@ function FindingCard({
             </dd>
           </>
         )}
+        {finding.status === 'dismissed' && (
+          <>
+            <Term>Dismissed</Term>
+            <dd className="text-fg-secondary" data-testid="dismiss-details">
+              {finding.dismissedByName ?? 'Someone'}
+              {finding.dismissedAt
+                ? ` ${formatRelative(finding.dismissedAt)}`
+                : ''}
+              {finding.dismissReason ? `: ${finding.dismissReason}` : ''}
+              {finding.dismissUntil
+                ? ` Until ${finding.dismissUntil.slice(0, 10)}.`
+                : ''}
+            </dd>
+          </>
+        )}
       </dl>
     </li>
   );
+}
+
+function FindingActions({ finding }: { finding: Finding }) {
+  const session = useSession();
+  const client = useQueryClient();
+  const role = session.data?.role ?? '';
+  const canTriage = TRIAGERS.includes(role);
+  const [dismissing, setDismissing] = useState(false);
+  const [reason, setReason] = useState('');
+  const [until, setUntil] = useState('');
+
+  const refresh = async () => {
+    await client.invalidateQueries({ queryKey: keys.findings });
+    await client.invalidateQueries({ queryKey: keys.repositories });
+  };
+
+  const failed = (error: unknown) =>
+    toast({
+      title: 'That did not go through',
+      description:
+        error instanceof ApiRequestError
+          ? error.message
+          : 'The API did not answer.',
+      tone: 'error',
+    });
+
+  const dismiss = useMutation({
+    mutationFn: () =>
+      request('dismissFinding', {
+        params: { id: finding.id },
+        body: {
+          reason: reason.trim(),
+          until: until ? new Date(until).toISOString() : null,
+        },
+      }),
+    onSuccess: async () => {
+      toast({
+        title: 'Finding dismissed',
+        description:
+          'It stays dismissed across reindex until reopened or expiry.',
+        tone: 'success',
+      });
+      setDismissing(false);
+      setReason('');
+      setUntil('');
+      await refresh();
+    },
+    onError: failed,
+  });
+
+  const reopen = useMutation({
+    mutationFn: () => request('reopenFinding', { params: { id: finding.id } }),
+    onSuccess: async () => {
+      toast({ title: 'Finding reopened', tone: 'success' });
+      await refresh();
+    },
+    onError: failed,
+  });
+
+  if (!canTriage) return null;
+
+  if (finding.status === 'open') {
+    const credential = finding.category === 'exposed_credential';
+    return (
+      <span className="ml-auto">
+        <Dialog open={dismissing} onOpenChange={setDismissing}>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="dismiss-finding"
+            onClick={() => setDismissing(true)}
+          >
+            Dismiss
+          </Button>
+          <DialogContent
+            title="Dismiss this finding?"
+            description={
+              credential
+                ? 'Dismissing does not rotate or revoke a credential. Say why it is set aside, and optionally when that ends.'
+                : 'Say why it is set aside. It stays dismissed across reindex until reopened or the optional expiry.'
+            }
+          >
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event: FormEvent) => {
+                event.preventDefault();
+                if (reason.trim().length > 0) dismiss.mutate();
+              }}
+            >
+              <Field label="Reason">
+                <Textarea
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  maxLength={500}
+                  required
+                  data-testid="dismiss-reason"
+                  rows={3}
+                />
+              </Field>
+              <Field label="Until (optional)">
+                <Input
+                  type="datetime-local"
+                  value={until}
+                  onChange={(event) => setUntil(event.target.value)}
+                  data-testid="dismiss-until"
+                />
+              </Field>
+              <div className="flex justify-end gap-2">
+                <DialogClose asChild>
+                  <Button type="button" variant="ghost">
+                    Cancel
+                  </Button>
+                </DialogClose>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  loading={dismiss.isPending}
+                  disabled={reason.trim().length === 0}
+                  data-testid="confirm-dismiss"
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </span>
+    );
+  }
+
+  if (finding.status === 'dismissed') {
+    return (
+      <span className="ml-auto">
+        <ConfirmDialog
+          trigger={
+            <Button variant="ghost" size="sm" data-testid="reopen-finding">
+              Reopen
+            </Button>
+          }
+          title="Reopen this finding?"
+          description="It becomes open again and counts toward open findings."
+          confirmLabel="Reopen"
+          onConfirm={() => reopen.mutateAsync().then(() => undefined)}
+        />
+      </span>
+    );
+  }
+
+  return null;
 }
 
 const Term = ({ children }: { children: ReactNode }) => (

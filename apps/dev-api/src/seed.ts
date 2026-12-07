@@ -761,11 +761,25 @@ export function seedStore(store: Store, seed: number) {
     | 'fixedCommit'
     | 'detectedAt'
     | 'runId'
+    | 'dismissedAt'
+    | 'dismissedById'
+    | 'dismissedByName'
+    | 'dismissReason'
+    | 'dismissUntil'
   > &
     Partial<
       Pick<
         Finding,
-        'commit' | 'status' | 'fixedCommit' | 'detectedAt' | 'runId'
+        | 'commit'
+        | 'status'
+        | 'fixedCommit'
+        | 'detectedAt'
+        | 'runId'
+        | 'dismissedAt'
+        | 'dismissedById'
+        | 'dismissedByName'
+        | 'dismissReason'
+        | 'dismissUntil'
       >
     >;
   const finding = (
@@ -782,6 +796,11 @@ export function seedStore(store: Store, seed: number) {
     fixedCommit: null,
     detectedAt: at(40),
     runId: null,
+    dismissedAt: null,
+    dismissedById: null,
+    dismissedByName: null,
+    dismissReason: null,
+    dismissUntil: null,
     ...partial,
   });
   const findings: Finding[] = [

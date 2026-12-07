@@ -209,8 +209,14 @@ keys written other than as their own lines or the lines of a quoted string,
 and anything only in the history, since one commit is read. Files over
 5 MB, files with more than 20 findings or 200 key beginnings, and files with
 a key slower than 5 seconds to read are named in a concern on the analysis,
-and a scan that stops early says so there too. Nothing dismisses a finding
-yet.
+and a scan that stops early says so there too.
+
+An owner, admin or developer dismisses an open finding with
+`POST /findings/:id/dismiss` (`reason`, optional `until`). The finding stays
+dismissed across reindex, records who dismissed it and why, and is audited.
+`POST /findings/:id/reopen` brings it back. When `until` has passed, the next
+index opens it again and then reconciles as usual. Dismissing a credential
+finding does not rotate or revoke anything.
 
 `tests/test_credentials.py` and `tests/test_keys.py` cover the scan with
 keys made when the tests run (`tests/keys.py`: no key is written in this

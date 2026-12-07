@@ -46,6 +46,12 @@ export const Finding = z.object({
    */
   fixedCommit: z.string().min(1).nullable(),
   detectedAt: Timestamp,
+  /** Who dismissed it, when, why, and until when (null until = no expiry). */
+  dismissedAt: Timestamp.nullable(),
+  dismissedById: Id.nullable(),
+  dismissedByName: z.string().min(1).nullable(),
+  dismissReason: z.string().min(1).nullable(),
+  dismissUntil: Timestamp.nullable(),
 });
 
 export const FindingQuery = z.object({
@@ -54,7 +60,14 @@ export const FindingQuery = z.object({
   status: Finding.shape.status.optional(),
 });
 
+/** Why a finding is set aside, and optionally when that ends. */
+export const DismissFinding = z.object({
+  reason: z.string().trim().min(1).max(500),
+  until: Timestamp.nullable().optional(),
+});
+
 export type Severity = z.infer<typeof Severity>;
 export type Confidence = z.infer<typeof Confidence>;
 export type Finding = z.infer<typeof Finding>;
 export type FindingQuery = z.infer<typeof FindingQuery>;
+export type DismissFinding = z.infer<typeof DismissFinding>;

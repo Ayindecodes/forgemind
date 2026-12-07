@@ -36,6 +36,7 @@ export const keys = {
   organization: ['organization'] as const,
   repositories: ['repositories'] as const,
   tasks: ['tasks'] as const,
+  findings: ['findings'] as const,
   notifications: ['notifications'] as const,
   pullRequests: ['pull-requests'] as const,
   usage: ['usage'] as const,

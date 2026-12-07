@@ -4,21 +4,48 @@ each scan raises.
 A finding is one row from the first scan that raises it to the last: found
 again, it is the same finding, at the commit and line it was found at last. A
 scan that no longer finds it closes it at the commit that scan read, unless
-the scan could not speak for where it was. Dismissed, it stays dismissed.
+the scan could not speak for where it was. Dismissed, it stays dismissed until
+a person reopens it or its dismiss expiry is reached on the next index.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session as DbSession
 
+from forgemind_api.auth import Principal, now
 from forgemind_api.errors import ApiFailure
 from forgemind_api.models import Repository, SecurityFinding
 from forgemind_api.models.repositories import SEVERITIES
+from forgemind_api.organizations import audit, require_org, require_role
 from forgemind_api.scanning import Scanned, fingerprint
+
+# Who may set a finding aside or bring it back.
+TRIAGERS = ("owner", "admin", "developer")
+
+
+def clear_dismissal(finding: SecurityFinding) -> None:
+    finding.dismissed_at = None
+    finding.dismissed_by_id = None
+    finding.dismissed_by_name = None
+    finding.dismiss_reason = None
+    finding.dismiss_until = None
+
+
+def expire_dismissals(findings: Iterable[SecurityFinding], at: datetime) -> None:
+    """Dismissals whose until time has passed become open again for reconcile."""
+    for finding in findings:
+        if (
+            finding.status == "dismissed"
+            and finding.dismiss_until is not None
+            and finding.dismiss_until <= at
+        ):
+            finding.status = "open"
+            clear_dismissal(finding)
 
 
 def record_findings(
@@ -33,9 +60,8 @@ def record_findings(
     and closed."""
     counts = {"raised": 0, "found_again": 0, "closed": 0}
     for scanned in scans:
-        known = {
-            finding.fingerprint: finding
-            for finding in db.scalars(
+        rows = list(
+            db.scalars(
                 select(SecurityFinding)
                 .where(
                     SecurityFinding.repository_id == repo.id,
@@ -44,6 +70,12 @@ def record_findings(
                 )
                 .with_for_update()
             )
+        )
+        expire_dismissals(rows, at)
+        known = {
+            finding.fingerprint: finding
+            for finding in rows
+            if finding.fingerprint is not None
         }
         seen: set[str] = set()
         for raised in scanned.raised:
@@ -96,6 +128,87 @@ def record_findings(
                 counts["closed"] += 1
     db.flush()
     return counts
+
+
+def finding_of(
+    db: DbSession, organization_id: uuid.UUID, finding_id: str
+) -> SecurityFinding:
+    try:
+        parsed = uuid.UUID(finding_id)
+    except ValueError:
+        raise ApiFailure("not_found", "No such finding") from None
+    finding = db.get(SecurityFinding, parsed)
+    if finding is None or finding.organization_id != organization_id:
+        raise ApiFailure("not_found", "No such finding")
+    repo = db.get(Repository, finding.repository_id)
+    if repo is None or repo.status == "revoked":
+        raise ApiFailure("not_found", "No such finding")
+    return finding
+
+
+def dismiss_finding(
+    db: DbSession,
+    principal: Principal,
+    finding_id: str,
+    reason: str,
+    until: datetime | None,
+) -> SecurityFinding:
+    organization_id = require_org(principal)
+    require_role(principal, TRIAGERS)
+    finding = finding_of(db, organization_id, finding_id)
+    if finding.status != "open":
+        raise ApiFailure("conflict", "Only an open finding can be dismissed")
+    if until is not None and until <= now():
+        raise ApiFailure("invalid", "Dismiss until must be in the future")
+    stamp = now()
+    finding.status = "dismissed"
+    finding.dismissed_at = stamp
+    finding.dismissed_by_id = principal.user.id
+    finding.dismissed_by_name = principal.user.name
+    finding.dismiss_reason = reason
+    finding.dismiss_until = until
+    finding.fixed_at = None
+    finding.fixed_commit = None
+    audit(
+        db,
+        organization_id,
+        principal.user,
+        "finding.dismissed",
+        "finding",
+        str(finding.id),
+        finding.title,
+        {
+            "reason": reason,
+            "until": until.isoformat() if until is not None else None,
+            "repositoryId": str(finding.repository_id),
+        },
+    )
+    db.flush()
+    return finding
+
+
+def reopen_finding(
+    db: DbSession, principal: Principal, finding_id: str
+) -> SecurityFinding:
+    organization_id = require_org(principal)
+    require_role(principal, TRIAGERS)
+    finding = finding_of(db, organization_id, finding_id)
+    if finding.status != "dismissed":
+        raise ApiFailure("conflict", "Only a dismissed finding can be reopened")
+    finding.status = "open"
+    clear_dismissal(finding)
+    audit(
+        db,
+        organization_id,
+        principal.user,
+        "finding.reopened",
+        "finding",
+        str(finding.id),
+        finding.title,
+        {"repositoryId": str(finding.repository_id)},
+    )
+    db.flush()
+    return finding
 
 
 def findings_page(

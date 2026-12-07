@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 
 from forgemind_api import findings as service
 from forgemind_api.deps import Current, Db
@@ -12,6 +12,7 @@ from forgemind_api.models import SecurityFinding
 from forgemind_api.organizations import require_org
 from forgemind_api.schemas import (
     CodeReferenceOut,
+    DismissFindingIn,
     FindingOut,
     FindingPageOut,
     FindingStatus,
@@ -19,6 +20,8 @@ from forgemind_api.schemas import (
 )
 
 router = APIRouter(tags=["findings"])
+
+FindingId = Annotated[str, Path(description="The finding's id")]
 
 
 def finding_out(finding: SecurityFinding) -> FindingOut:
@@ -39,6 +42,13 @@ def finding_out(finding: SecurityFinding) -> FindingOut:
         status=finding.status,  # type: ignore[arg-type]
         fixed_commit=finding.fixed_commit,
         detected_at=finding.detected_at,
+        dismissed_at=finding.dismissed_at,
+        dismissed_by_id=(
+            str(finding.dismissed_by_id) if finding.dismissed_by_id else None
+        ),
+        dismissed_by_name=finding.dismissed_by_name,
+        dismiss_reason=finding.dismiss_reason,
+        dismiss_until=finding.dismiss_until,
     )
 
 
@@ -58,3 +68,17 @@ def list_findings(
     return FindingPageOut(
         items=[finding_out(row) for row in rows], next_cursor=next_cursor
     )
+
+
+@router.post("/findings/{id}/dismiss", response_model=FindingOut)
+def dismiss_finding(
+    id: FindingId, body: DismissFindingIn, db: Db, current: Current
+) -> FindingOut:
+    return finding_out(
+        service.dismiss_finding(db, current, id, body.reason, body.until)
+    )
+
+
+@router.post("/findings/{id}/reopen", response_model=FindingOut)
+def reopen_finding(id: FindingId, db: Db, current: Current) -> FindingOut:
+    return finding_out(service.reopen_finding(db, current, id))

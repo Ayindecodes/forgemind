@@ -269,11 +269,36 @@ class FindingOut(Wire):
     status: FindingStatus
     fixed_commit: str | None
     detected_at: datetime
+    dismissed_at: datetime | None = None
+    dismissed_by_id: str | None = None
+    dismissed_by_name: str | None = None
+    dismiss_reason: str | None = None
+    dismiss_until: datetime | None = None
 
 
 class FindingPageOut(Wire):
     items: list[FindingOut]
     next_cursor: str | None
+
+
+class DismissFindingIn(Wire):
+    reason: str = Field(min_length=1, max_length=500)
+    until: datetime | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _trimmed_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be empty")
+        return value
+
+    @field_validator("until")
+    @classmethod
+    def _aware_until(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("must include a timezone")
+        return value
 
 
 class ConnectRepositoryIn(Wire):

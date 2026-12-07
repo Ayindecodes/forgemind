@@ -14,7 +14,7 @@ import {
 import { Id, page, PageQuery } from './common';
 import { RunDiff } from './diff';
 import { Event, EventQuery } from './events';
-import { Finding, FindingQuery } from './findings';
+import { DismissFinding, Finding, FindingQuery } from './findings';
 import { HealthResponse } from './health';
 import { AuditEvent, Notification } from './notifications';
 import {
@@ -249,6 +249,19 @@ export const endpoints = {
     path: '/findings',
     query: PageQuery.extend(FindingQuery.shape),
     response: page(Finding),
+  },
+  dismissFinding: {
+    method: 'POST',
+    path: '/findings/:id/dismiss',
+    params: byId,
+    body: DismissFinding,
+    response: Finding,
+  },
+  reopenFinding: {
+    method: 'POST',
+    path: '/findings/:id/reopen',
+    params: byId,
+    response: Finding,
   },
   pullRequests: {
     method: 'GET',
