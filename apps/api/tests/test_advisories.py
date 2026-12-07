@@ -94,13 +94,21 @@ def test_survey_with_the_fixture_db_raises_only_on_the_vulnerable_tree(
 ) -> None:
     vuln = survey(copy_tree(VULN, tmp_path / "vuln"), osv_dir=OSV)
     fixed = survey(copy_tree(FIXED, tmp_path / "fixed"), osv_dir=OSV)
-    assert [scan.tool for scan in vuln.scans] == ["credential-scan", TOOL]
-    assert [scan.tool for scan in fixed.scans] == ["credential-scan", TOOL]
+    assert [scan.tool for scan in vuln.scans] == [
+        "credential-scan",
+        "static-analysis",
+        TOOL,
+    ]
+    assert [scan.tool for scan in fixed.scans] == [
+        "credential-scan",
+        "static-analysis",
+        TOOL,
+    ]
     assert lodash(vuln.inspection)["vulnerable"] is True
     assert lodash(fixed.inspection)["vulnerable"] is False
-    [_, advisory] = vuln.scans
+    advisory = next(scan for scan in vuln.scans if scan.tool == TOOL)
     assert [raised.rule for raised in advisory.raised] == [f"osv:{ADVISORY}"]
-    assert fixed.scans[1].raised == ()
+    assert next(scan for scan in fixed.scans if scan.tool == TOOL).raised == ()
 
 
 def test_without_an_osv_dir_ecosystems_are_unchecked(tmp_path: Path) -> None:
@@ -109,7 +117,7 @@ def test_without_an_osv_dir_ecosystems_are_unchecked(tmp_path: Path) -> None:
     dep = lodash(found.inspection)
     assert dep["vulnerable"] is False
     assert "Advisories for npm were not checked" in concern_titles(found.inspection)
-    advisory = found.scans[1]
+    advisory = next(scan for scan in found.scans if scan.tool == TOOL)
     assert advisory.raised == ()
     # Incomplete: prior advisory findings must stay open.
     assert advisory.cut_short is True
@@ -120,7 +128,7 @@ def test_a_missing_osv_dir_is_unchecked(tmp_path: Path) -> None:
     root = copy_tree(VULN, tmp_path / "vuln")
     found = survey(root, osv_dir=tmp_path / "absent-osv")
     assert "Advisories for npm were not checked" in concern_titles(found.inspection)
-    advisory = found.scans[1]
+    advisory = next(scan for scan in found.scans if scan.tool == TOOL)
     assert "absent-osv" in str(advisory.concerns[0]["detail"])
     assert advisory.cut_short is True
     assert "package-lock.json" in advisory.unread
