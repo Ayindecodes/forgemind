@@ -198,6 +198,9 @@ class DependencyOut(Wire):
     name: str
     version: str
     ecosystem: Literal["npm", "pypi", "cargo", "go", "maven", "other"]
+    declared: bool
+    path: str = Field(min_length=1)
+    line: int | None = Field(ge=1)
     vulnerable: bool
     advisory_url: str | None
 

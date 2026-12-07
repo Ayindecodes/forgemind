@@ -70,6 +70,11 @@ export const RepositoryAnalysis = z.object({
       name: z.string(),
       version: z.string(),
       ecosystem: z.enum(['npm', 'pypi', 'cargo', 'go', 'maven', 'other']),
+      /** Whether a manifest of the repository asks for this package by name. */
+      declared: z.boolean(),
+      /** Lockfile or manifest that names the version shown, and its line. */
+      path: z.string().min(1),
+      line: z.int().min(1).nullable(),
       vulnerable: z.boolean(),
       advisoryUrl: z.url().nullable(),
     }),
