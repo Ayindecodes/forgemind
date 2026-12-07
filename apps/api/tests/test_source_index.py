@@ -158,7 +158,8 @@ def test_unparsed_files_are_named_as_concerns() -> None:
     assert index.failed and index.failed[0][0] == "broken.py"
     concerns = parse_concerns(index)
     assert concerns[0]["title"] == "Some source files could not be parsed"
-    assert "broken.py" in concerns[0]["detail"]
+    detail = str(concerns[0]["detail"])
+    assert "broken.py" in detail
     assert measured_sentence(index).endswith("could not be parsed.")
 
 
