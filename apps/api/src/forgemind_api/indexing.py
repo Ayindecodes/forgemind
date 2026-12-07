@@ -336,6 +336,10 @@ def record_declarations(
     ).all()
     for row in existing:
         db.delete(row)
+    # Flush deletes before inserts so re-seeding the same commit does not
+    # collide with uq_source_declarations_location in one flush.
+    if existing:
+        db.flush()
     if source is None:
         return
     seen: set[tuple[str, str, int]] = set()
