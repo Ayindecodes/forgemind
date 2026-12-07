@@ -18,6 +18,8 @@ from forgemind_api.models import GitHubInstallation, Repository
 from forgemind_api.organizations import require_org
 from forgemind_api.schemas import (
     ConnectRepositoryIn,
+    DeclarationOut,
+    DeclarationPageOut,
     GitHubRedirectOut,
     GitHubRepositoryOut,
     InstallationOut,
@@ -161,6 +163,36 @@ def repository_analysis(
             "analyzedAt": analysis.analyzed_at,
             "summary": analysis.summary,
         }
+    )
+
+
+@router.get("/repositories/{id}/declarations", response_model=DeclarationPageOut)
+def repository_declarations(
+    id: RepositoryId,
+    db: Db,
+    current: Current,
+    name: Annotated[str, Query(min_length=1, description="Declaration name")],
+) -> DeclarationPageOut:
+    """Declarations of `name` at the commit the repository was last indexed at."""
+    trimmed = name.strip()
+    if not trimmed:
+        raise ApiFailure(
+            "invalid", "Invalid query", details={"name": "must not be empty"}
+        )
+    repo = service.repository_of(db, require_org(current), id)
+    commit, rows = service.declarations_named(db, repo, trimmed)
+    return DeclarationPageOut(
+        items=[
+            DeclarationOut(
+                name=row.name,
+                kind=row.kind,  # type: ignore[arg-type]
+                path=row.path,
+                line=row.line,
+                commit=commit,
+            )
+            for row in rows
+        ],
+        next_cursor=None,
     )
 
 

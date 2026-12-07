@@ -25,6 +25,7 @@ from forgemind_api.models import (
     Repository,
     RepositoryAnalysis,
     SecurityFinding,
+    SourceDeclaration,
     Task,
 )
 from forgemind_api.organizations import audit, require_org, require_role
@@ -240,6 +241,31 @@ def analysis_of(db: DbSession, repo: Repository) -> RepositoryAnalysis:
     if analysis is None:
         raise ApiFailure("not_found", "This repository has not been indexed yet")
     return analysis
+
+
+def declarations_named(
+    db: DbSession, repo: Repository, name: str
+) -> tuple[str, list[SourceDeclaration]]:
+    """Declarations of `name` at the commit the repository was last indexed at.
+
+    Returns the commit and the matching rows. Empty when none match; raises
+    when the repository has not been indexed.
+    """
+    if repo.last_analyzed_commit is None:
+        raise ApiFailure("not_found", "This repository has not been indexed yet")
+    commit = repo.last_analyzed_commit
+    rows = list(
+        db.scalars(
+            select(SourceDeclaration)
+            .where(
+                SourceDeclaration.repository_id == repo.id,
+                SourceDeclaration.commit == commit,
+                SourceDeclaration.name == name,
+            )
+            .order_by(SourceDeclaration.path, SourceDeclaration.line)
+        )
+    )
+    return commit, rows
 
 
 def connect_repository(

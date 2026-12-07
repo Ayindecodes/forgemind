@@ -21,12 +21,17 @@ function instant() {
 const seededParams: Partial<Record<EndpointKey, Record<string, string>>> = {
   repository: { id: 'repo-1' },
   repositoryAnalysis: { id: 'repo-1' },
+  repositoryDeclarations: { id: 'repo-1' },
   task: { id: 'task-2' },
   taskRuns: { id: 'task-2' },
   run: { id: 'run-2' },
   runEvents: { id: 'run-2' },
   runDiff: { id: 'run-2' },
   runReport: { id: 'run-2' },
+};
+
+const seededQuery: Partial<Record<EndpointKey, Record<string, string>>> = {
+  repositoryDeclarations: { name: 'main' },
 };
 
 describe('every GET endpoint', () => {
@@ -39,13 +44,17 @@ describe('every GET endpoint', () => {
     '%s answers with a response that matches the contract',
     async (key, endpoint) => {
       const path = buildPath(endpoint.path, seededParams[key as EndpointKey]);
-      const response = await app.request(path, OWNER);
+      const query = seededQuery[key as EndpointKey];
+      const url = query
+        ? `${path}?${new URLSearchParams(query).toString()}`
+        : path;
+      const response = await app.request(url, OWNER);
 
-      expect(response.status, path).toBe(200);
+      expect(response.status, url).toBe(200);
       expect(response.headers.get(DATA_SOURCE_HEADER)).toBe('demo');
 
       const result = endpoint.response.safeParse(await response.json());
-      expect(result.success ? [] : result.error.issues, path).toEqual([]);
+      expect(result.success ? [] : result.error.issues, url).toEqual([]);
     },
   );
 });

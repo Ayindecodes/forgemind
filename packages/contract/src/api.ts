@@ -26,6 +26,8 @@ import {
 import { PullRequest } from './pull-requests';
 import {
   ConnectRepository,
+  Declaration,
+  DeclarationQuery,
   Repository,
   RepositoryAnalysis,
 } from './repositories';
@@ -155,6 +157,13 @@ export const endpoints = {
     path: '/repositories/:id/analysis',
     params: byId,
     response: RepositoryAnalysis,
+  },
+  repositoryDeclarations: {
+    method: 'GET',
+    path: '/repositories/:id/declarations',
+    params: byId,
+    query: DeclarationQuery,
+    response: page(Declaration),
   },
 
   tasks: {

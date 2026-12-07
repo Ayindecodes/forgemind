@@ -120,6 +120,38 @@ class RepositoryAnalysis(IdMixin, Base):
     __table_args__ = (UniqueConstraint("repository_id", "commit"),)
 
 
+class SourceDeclaration(IdMixin, Base):
+    """A top-level declaration found by parsing source at one commit."""
+
+    __tablename__ = "source_declarations"
+
+    repository_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("repositories.id", ondelete="CASCADE"), nullable=False
+    )
+    commit: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    line: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "repository_id",
+            "commit",
+            "name",
+            "path",
+            "line",
+            name="uq_source_declarations_location",
+        ),
+        Index(
+            "ix_source_declarations_lookup",
+            "repository_id",
+            "commit",
+            "name",
+        ),
+    )
+
+
 class SecurityFinding(IdMixin, Base):
     """Something found in a repository, at the commit it was last found at."""
 

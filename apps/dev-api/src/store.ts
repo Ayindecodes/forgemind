@@ -10,6 +10,7 @@ import {
   type ConnectRepository,
   type CreateTask,
   type Decision,
+  type Declaration,
   type DiffFile,
   type Event,
   type Finding,
@@ -163,6 +164,7 @@ export function createStore(options: StoreOptions = {}) {
     codes: new Map<string, { userId: string; state: string }>(),
     repositories: new Map<string, Repository>(),
     analyses: new Map<string, RepositoryAnalysis>(),
+    declarations: new Map<string, Declaration[]>(),
     tasks: new Map<string, Task>(),
     runs: new Map<string, RunRecord>(),
     findings: new Map<string, Finding>(),
@@ -750,6 +752,19 @@ export function createStore(options: StoreOptions = {}) {
       repository(orgId, repoId);
       return must(data.analyses.get(repoId), 'Analysis for repository', repoId);
     },
+    declarations(orgId: string, repoId: string, name: string): Declaration[] {
+      const repo = repository(orgId, repoId);
+      if (!repo.lastAnalyzedCommit) {
+        throw new ApiFailure(
+          'not_found',
+          'This repository has not been indexed yet',
+        );
+      }
+      const commit = repo.lastAnalyzedCommit;
+      return (data.declarations.get(repoId) ?? []).filter(
+        (item) => item.name === name && item.commit === commit,
+      );
+    },
     connectRepository(session: Session, input: ConnectRepository): Repository {
       const organizationId = requireOrg(session);
       requireRole(session, ['owner', 'admin', 'developer']);
@@ -825,6 +840,7 @@ export function createStore(options: StoreOptions = {}) {
           id,
           seedStore.analysisFor(id, commit, now().toISOString()),
         );
+        data.declarations.set(id, seedStore.declarationsFor(id, commit));
       };
 
       if (speed === Infinity) finish();
