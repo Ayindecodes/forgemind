@@ -23,7 +23,13 @@ test.describe('the repository detail', () => {
         path: string | null;
         line: number | null;
       }[];
-      concerns: { evidence: { path: string; line: number | null }[] }[];
+      concerns: {
+        title: string;
+        detail: string;
+        evidence: { path: string; line: number | null }[];
+      }[];
+      scanners: string[];
+      advisoriesDated: string | null;
     }>(page, '/repositories/repo-1/analysis');
     const repo = await fetchJson<{ url: string }>(page, '/repositories/repo-1');
 
@@ -31,20 +37,42 @@ test.describe('the repository detail', () => {
     await expect(analysis).toContainText(served.summary);
     for (const title of [
       'Summary',
+      'Scanners',
       'Entry points',
       'Architecture',
       'Languages',
       'Dependencies',
+      'Findings',
       'Tests and builds',
       'Documentation',
       'Concerns',
+      'Not looked at',
     ])
       await expect(analysis.locator(`[data-row="${title}"]`)).toBeVisible();
+    await expect(analysis.getByTestId('download-report')).toBeEnabled();
+    await expect(analysis.getByTestId('analysis-scanners')).toBeVisible();
+    const coverage = served.concerns.filter((concern) => {
+      const text = `${concern.title} ${concern.detail}`.toLowerCase();
+      return (
+        text.includes('not scanned') ||
+        text.includes('not checked') ||
+        text.includes('could not be parsed') ||
+        text.includes('could not be read') ||
+        text.includes('stopped early') ||
+        text.includes('were left out') ||
+        text.includes('only the first')
+      );
+    });
     expect(await analysis.getByTestId('concern').count()).toBe(
-      served.concerns.length,
+      served.concerns.length - coverage.length,
+    );
+    expect(await analysis.getByTestId('coverage-concern').count()).toBe(
+      coverage.length,
     );
 
-    const evidence = served.concerns[0]?.evidence[0];
+    const evidence = served.concerns.find(
+      (concern) => !coverage.includes(concern),
+    )?.evidence[0];
     expect(evidence).toBeTruthy();
     const link = analysis
       .getByTestId('concern')
@@ -207,8 +235,8 @@ test.describe('the repository detail', () => {
           ...(await response.json()),
           concerns: [
             {
-              title: 'The scan for credentials stopped early',
-              detail: 'It gives itself 20 seconds to read keys.',
+              title: 'Retry budget resets on every revision',
+              detail: 'The budget never runs out.',
               evidence: [],
             },
           ],
@@ -219,7 +247,7 @@ test.describe('the repository detail', () => {
     const concern = page.getByTestId('concern');
     await expect(concern).toHaveCount(1);
     await expect(concern).toContainText(
-      'The scan for credentials stopped early',
+      'Retry budget resets on every revision',
     );
     await expect(concern).toContainText(
       'No evidence was recorded for this concern.',

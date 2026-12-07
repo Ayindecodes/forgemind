@@ -96,6 +96,16 @@ export const RepositoryAnalysis = z.object({
       evidence: z.array(Location),
     }),
   ),
+  /**
+   * Scanners that ran for this analysis, in order. Empty when an older
+   * analysis never recorded them.
+   */
+  scanners: z.array(z.string().min(1)).default([]),
+  /**
+   * Snapshot date of the offline advisory database used for matching.
+   * Null when advisories were not checked or an older analysis omitted it.
+   */
+  advisoriesDated: Timestamp.nullable().default(null),
 });
 
 /** A top-level declaration found by parsing source at an indexed commit. */

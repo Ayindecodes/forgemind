@@ -235,6 +235,8 @@ class RepositoryAnalysisOut(Wire):
     build_commands: list[str]
     documentation: list[DocumentOut]
     concerns: list[ConcernOut]
+    scanners: list[str] = Field(default_factory=list)
+    advisories_dated: datetime | None = None
 
 
 class DeclarationOut(Wire):

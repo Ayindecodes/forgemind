@@ -125,7 +125,18 @@ function analysisFor(
           'src/http/webhooks.ts verifies signatures and enqueues work, and nothing exercises it.',
         evidence: [{ path: 'src/http/webhooks.ts', line: 1 }],
       },
+      {
+        title: 'Some source files could not be parsed',
+        detail:
+          'Two TypeScript files failed to parse and were left out of the source index.',
+        evidence: [
+          { path: 'src/legacy/broken.ts', line: null },
+          { path: 'src/vendor/shim.ts', line: null },
+        ],
+      },
     ],
+    scanners: ['credential-scan', 'static-analysis', 'advisory-scan'],
+    advisoriesDated: '2026-11-15T00:00:00.000Z',
   };
 }
 

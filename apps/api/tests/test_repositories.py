@@ -25,6 +25,7 @@ from forgemind_api.settings import Settings
 from tests.gitrepos import ENVIRONMENT, repository
 from tests.helpers import newcomer, session_for
 from tests.test_simulated_repositories import API_COMMIT, FOUND
+from tests.workers import OSV_FIXTURE
 
 OWNER = {"cookie": "fm_session=dev-owner"}
 REVIEWER = {"cookie": "fm_session=dev-reviewer"}
@@ -48,6 +49,7 @@ def app(database_url: str, engine: Engine) -> Iterator[FastAPI]:
         database_url=database_url,
         web_origin=WEB,
         github_webhook_secret=SECRET,
+        osv_dir=str(OSV_FIXTURE),
     )
     seed(engine, settings)
     app = create_app(settings)
@@ -418,6 +420,8 @@ def test_what_indexing_found_is_served_with_the_commit_it_was_found_at(
         "buildCommands",
         "documentation",
         "concerns",
+        "scanners",
+        "advisoriesDated",
     }
     assert analysis["repositoryId"] == api["id"]
     assert analysis["commit"] == api["lastAnalyzedCommit"] == API_COMMIT
@@ -429,6 +433,12 @@ def test_what_indexing_found_is_served_with_the_commit_it_was_found_at(
     assert analysis["buildCommands"] == builds
     assert analysis["modules"] and analysis["dependencies"]
     assert {d["vulnerable"] for d in analysis["dependencies"]} == {False}
+    assert analysis["scanners"] == [
+        "credential-scan",
+        "static-analysis",
+        "advisory-scan",
+    ]
+    assert analysis["advisoriesDated"] == "2026-11-15T00:00:00Z"
     assert "nothing in the repository was run" in analysis["summary"]
     assert "source index covers" in analysis["summary"]
 
