@@ -129,10 +129,7 @@ function analysisFor(
   };
 }
 
-function declarationsFor(
-  _repositoryId: string,
-  commit: string,
-): Declaration[] {
+function declarationsFor(_repositoryId: string, commit: string): Declaration[] {
   return [
     {
       name: 'main',

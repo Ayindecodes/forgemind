@@ -840,10 +840,7 @@ export function createStore(options: StoreOptions = {}) {
           id,
           seedStore.analysisFor(id, commit, now().toISOString()),
         );
-        data.declarations.set(
-          id,
-          seedStore.declarationsFor(id, commit),
-        );
+        data.declarations.set(id, seedStore.declarationsFor(id, commit));
       };
 
       if (speed === Infinity) finish();
