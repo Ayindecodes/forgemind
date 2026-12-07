@@ -19,13 +19,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from forgemind_api import workspace
 from forgemind_api.app import create_app
-from forgemind_api.inspection import inspect_tree
 from forgemind_api.models import Repository
 from forgemind_api.queue import INDEX_REPOSITORY
 from forgemind_api.settings import Settings
 from forgemind_api.simulated_repositories import materialise
+from forgemind_api.survey import survey
 from forgemind_api.telemetry import REQUEST_ID, TRACEPARENT
 from tests.gitrepos import running_under
+from tests.test_simulated_repositories import OSV
 from tests.workers import (
     ask_to_stop,
     kill,
@@ -128,7 +129,7 @@ def test_the_shipped_worker_indexes_a_repository_connected_through_the_api(
     # What is served is what is in the repository, read by this test too.
     commit = materialise("forgemind/docs", tmp_path / "docs")
     shutil.rmtree(tmp_path / "docs" / ".git")
-    expected = inspect_tree(tmp_path / "docs")
+    expected = survey(tmp_path / "docs", osv_dir=OSV).inspection
     indexed = repository(client, repository_id)
     assert indexed["statusMessage"] is None
     assert indexed["lastAnalyzedCommit"] == commit

@@ -525,9 +525,9 @@ def test_a_worker_that_learns_it_lost_the_repository_reads_no_further(
         beating.append(indexing_heartbeat(sessions, repository_id, holder, seconds))
         return beating[-1]
 
-    def read_it(tree: Path) -> Survey:
+    def read_it(tree: Path, osv_dir: Path | None = None) -> Survey:
         read.append(tree)
-        return survey(tree)
+        return survey(tree, osv_dir=osv_dir)
 
     monkeypatch.setattr(indexing, "indexing_heartbeat", heartbeat)
     monkeypatch.setattr(indexing, "survey", read_it)

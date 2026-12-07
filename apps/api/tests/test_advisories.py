@@ -135,7 +135,15 @@ def test_an_ecosystem_without_records_is_unchecked(tmp_path: Path) -> None:
     (root / "uv.lock").write_text(
         'version = 1\n\n[[package]]\nname = "requests"\nversion = "2.0.0"\n'
     )
-    _, scanned = scan_advisories(root, inspect_tree(root), OSV)
+    # Fixture DB that covers npm only — PyPI is present in the golden OSV
+    # fixture, so this uses a directory without PyPI records.
+    osv = tmp_path / "osv-npm-only"
+    (osv / "npm").mkdir(parents=True)
+    (osv / "dated").write_text("2026-11-15\n")
+    (osv / "npm" / "npm-noop.json").write_text(
+        '{"id":"NPM-NOOP","summary":"noop","affected":[]}\n'
+    )
+    _, scanned = scan_advisories(root, inspect_tree(root), osv)
     assert scanned.raised == ()
     assert scanned.concerns[0]["title"] == "Advisories for pypi were not checked"
     assert scanned.cut_short is False

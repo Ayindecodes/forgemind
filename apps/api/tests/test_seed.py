@@ -7,7 +7,6 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from forgemind_api import simulated_repositories
-from forgemind_api.inspection import inspect_tree
 from forgemind_api.models import (
     GitHubInstallation,
     Organization,
@@ -21,8 +20,9 @@ from forgemind_api.repositories import SUSPENDED
 from forgemind_api.seed import REPOSITORIES, seed
 from forgemind_api.settings import Settings, SettingsError
 from forgemind_api.simulated_repositories import materialise
+from forgemind_api.survey import survey
 from forgemind_api.workspace import NO_GIT
-from tests.test_simulated_repositories import API_COMMIT
+from tests.test_simulated_repositories import API_COMMIT, OSV
 
 
 def counts(engine: Engine) -> tuple[int, ...]:
@@ -44,7 +44,7 @@ def counts(engine: Engine) -> tuple[int, ...]:
 def test_the_seed_can_run_again_without_duplicating(
     database_url: str, engine: Engine
 ) -> None:
-    settings = Settings(environment="test", database_url=database_url)
+    settings = Settings(environment="test", database_url=database_url, osv_dir=str(OSV))
     seed(engine, settings)
     first = counts(engine)
     seed(engine, settings)
@@ -74,7 +74,10 @@ def test_what_is_seeded_about_a_repository_was_found_by_reading_it(
     seed(
         engine,
         Settings(
-            environment="test", database_url=database_url, workspace_root=str(root)
+            environment="test",
+            database_url=database_url,
+            workspace_root=str(root),
+            osv_dir=str(OSV),
         ),
     )
     # Cloned there, and gone again.
@@ -112,7 +115,7 @@ def test_what_is_seeded_about_a_repository_was_found_by_reading_it(
             copy = tmp_path / str(github_id)
             commit = materialise(full_name, copy)
             shutil.rmtree(copy / ".git")
-            expected = inspect_tree(copy)
+            expected = survey(copy, osv_dir=OSV).inspection
             assert repo.last_analyzed_commit == commit
             assert repo.languages == expected.languages
             [analysis] = analyses
@@ -131,7 +134,10 @@ def test_a_seed_that_cannot_read_a_repository_says_so_and_seeds_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seed(engine, Settings(environment="test", database_url=database_url))
+    seed(
+        engine,
+        Settings(environment="test", database_url=database_url, osv_dir=str(OSV)),
+    )
     before = counts(engine)
 
     def no_git(full_name: str, directory: Path) -> str:
@@ -140,7 +146,10 @@ def test_a_seed_that_cannot_read_a_repository_says_so_and_seeds_nothing(
     monkeypatch.setattr(simulated_repositories, "materialise", no_git)
     root = tmp_path / "workspaces"
     settings = Settings(
-        environment="test", database_url=database_url, workspace_root=str(root)
+        environment="test",
+        database_url=database_url,
+        workspace_root=str(root),
+        osv_dir=str(OSV),
     )
     with pytest.raises(SettingsError) as refused:
         seed(engine, settings)
