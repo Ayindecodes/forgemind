@@ -1,19 +1,30 @@
 'use client';
 
-import type { Repository, RepositoryAnalysis, Task } from '@forgemind/contract';
+import type {
+  Finding,
+  Repository,
+  RepositoryAnalysis,
+  Task,
+} from '@forgemind/contract';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, Plus } from 'lucide-react';
+import { Download, ExternalLink, Plus } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { PageHeader } from '@/components/shell/page-header';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Status, type StatusValue } from '@/components/ui/status';
 import { ApiRequestError, request } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format';
+import {
+  analysisToMarkdown,
+  isCoverageConcern,
+} from '@/lib/report/analysis-markdown';
+import { downloadText } from '@/lib/report/download';
 import { codeHref, shortCommit } from '@/lib/repositories';
 
 /*
@@ -195,6 +206,9 @@ export function RepositoryDetail({ id }: { id: string }) {
         <AnalysisReport
           repository={repo}
           report={report}
+          findings={findings.data?.items ?? []}
+          findingsPending={findings.isPending}
+          findingsError={Boolean(findings.error)}
           reindexing={repo.status === 'analyzing'}
         />
       )}
@@ -313,10 +327,16 @@ export function RepositoryDetail({ id }: { id: string }) {
 function AnalysisReport({
   repository,
   report,
+  findings,
+  findingsPending,
+  findingsError,
   reindexing,
 }: {
   repository: Repository;
   report: RepositoryAnalysis;
+  findings: Finding[];
+  findingsPending: boolean;
+  findingsError: boolean;
   reindexing: boolean;
 }) {
   const link = (path: string, line: number | null = null) => (
@@ -332,6 +352,12 @@ function AnalysisReport({
     </a>
   );
   const vulnerable = report.dependencies.filter((dep) => dep.vulnerable);
+  const coverage = report.concerns.filter(isCoverageConcern);
+  const otherConcerns = report.concerns.filter(
+    (concern) => !isCoverageConcern(concern),
+  );
+  const markdown = () => analysisToMarkdown(repository, report, findings);
+  const filename = `${repository.fullName.replace('/', '-')}-${shortCommit(report.commit)}.md`;
 
   return (
     <section
@@ -340,22 +366,46 @@ function AnalysisReport({
       data-commit={report.commit}
       className="material-solid"
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
-        <h2 id="analysis-title" className="text-sm font-semibold">
-          Analysis
-        </h2>
-        <span className="text-xs text-fg-muted">
-          at{' '}
-          <span className="font-mono" title={report.commit}>
-            {shortCommit(report.commit)}
-          </span>
-          , {formatRelative(report.analyzedAt)}
-          {reindexing && (
-            <span data-testid="analysis-reindexing">
-              . Indexing again; this is the analysis from before
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 id="analysis-title" className="text-sm font-semibold">
+            Technical report
+          </h2>
+          <span className="text-xs text-fg-muted">
+            at{' '}
+            <span className="font-mono" title={report.commit}>
+              {shortCommit(report.commit)}
             </span>
-          )}
-        </span>
+            , {formatRelative(report.analyzedAt)}
+            {report.advisoriesDated && (
+              <>
+                ; advisories{' '}
+                <span data-testid="advisories-dated">
+                  {report.advisoriesDated.slice(0, 10)}
+                </span>
+              </>
+            )}
+            {reindexing && (
+              <span data-testid="analysis-reindexing">
+                . Indexing again; this is the analysis from before
+              </span>
+            )}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <CopyButton label="Copy as Markdown" text={markdown} />
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Download />}
+            data-testid="download-report"
+            onClick={() =>
+              downloadText(filename, markdown(), 'text/markdown;charset=utf-8')
+            }
+          >
+            Download
+          </Button>
+        </div>
       </header>
       <dl className="grid gap-x-8 gap-y-4 px-4 py-4 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
         <Row title="Summary">
@@ -366,6 +416,22 @@ function AnalysisReport({
                 <Badge key={framework}>{framework}</Badge>
               ))}
             </p>
+          )}
+        </Row>
+        <Row title="Scanners">
+          {report.scanners.length === 0 ? (
+            <Missing>Not recorded on this analysis.</Missing>
+          ) : (
+            <ul
+              className="flex flex-wrap gap-1"
+              data-testid="analysis-scanners"
+            >
+              {report.scanners.map((tool) => (
+                <li key={tool}>
+                  <Badge>{tool}</Badge>
+                </li>
+              ))}
+            </ul>
           )}
         </Row>
         <Row title="Entry points">
@@ -464,6 +530,50 @@ function AnalysisReport({
             </>
           )}
         </Row>
+        <Row title="Findings">
+          {findingsPending ? (
+            <Loading />
+          ) : findingsError ? (
+            <p className="text-error-fg">Could not load findings.</p>
+          ) : findings.length === 0 ? (
+            <Missing>No findings on this repository.</Missing>
+          ) : (
+            <ul className="flex flex-col gap-2" data-testid="report-findings">
+              {findings.map((finding) => (
+                <li
+                  key={finding.id}
+                  className="flex flex-col gap-0.5"
+                  data-testid="report-finding"
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Badge tone={severityTone[finding.severity] ?? 'neutral'}>
+                      {finding.severity}
+                    </Badge>
+                    <span className="font-medium">{finding.title}</span>
+                    <Badge>{finding.status}</Badge>
+                  </span>
+                  <a
+                    href={codeHref(
+                      repository,
+                      finding.commit,
+                      finding.location.path,
+                      finding.location.line,
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="touch-target font-mono text-xs text-fg-secondary hover:underline"
+                    data-testid="report-finding-location"
+                  >
+                    {finding.location.path}
+                    {finding.location.line !== null &&
+                      `:${finding.location.line}`}{' '}
+                    at {shortCommit(finding.commit)}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Row>
         <Row title="Tests and builds">
           {report.testCommands.length + report.buildCommands.length === 0 ? (
             <Missing>No commands identified.</Missing>
@@ -493,11 +603,11 @@ function AnalysisReport({
           )}
         </Row>
         <Row title="Concerns">
-          {report.concerns.length === 0 ? (
+          {otherConcerns.length === 0 ? (
             <Missing>None raised.</Missing>
           ) : (
             <ul className="flex flex-col gap-3">
-              {report.concerns.map((concern) => (
+              {otherConcerns.map((concern) => (
                 <li key={concern.title} data-testid="concern">
                   <p className="font-medium">{concern.title}</p>
                   <p className="text-fg-secondary">{concern.detail}</p>
@@ -506,6 +616,31 @@ function AnalysisReport({
                       No evidence was recorded for this concern.
                     </Missing>
                   ) : (
+                    <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                      {concern.evidence.map((location) => (
+                        <li key={`${location.path}:${location.line}`}>
+                          {link(location.path, location.line)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Row>
+        <Row title="Not looked at">
+          {coverage.length === 0 ? (
+            <Missing>
+              Nothing was left unscanned that the analysis recorded.
+            </Missing>
+          ) : (
+            <ul className="flex flex-col gap-3" data-testid="not-looked-at">
+              {coverage.map((concern) => (
+                <li key={concern.title} data-testid="coverage-concern">
+                  <p className="font-medium">{concern.title}</p>
+                  <p className="text-fg-secondary">{concern.detail}</p>
+                  {concern.evidence.length > 0 && (
                     <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                       {concern.evidence.map((location) => (
                         <li key={`${location.path}:${location.line}`}>

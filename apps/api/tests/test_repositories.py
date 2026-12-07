@@ -418,6 +418,8 @@ def test_what_indexing_found_is_served_with_the_commit_it_was_found_at(
         "buildCommands",
         "documentation",
         "concerns",
+        "scanners",
+        "advisoriesDated",
     }
     assert analysis["repositoryId"] == api["id"]
     assert analysis["commit"] == api["lastAnalyzedCommit"] == API_COMMIT
@@ -429,6 +431,12 @@ def test_what_indexing_found_is_served_with_the_commit_it_was_found_at(
     assert analysis["buildCommands"] == builds
     assert analysis["modules"] and analysis["dependencies"]
     assert {d["vulnerable"] for d in analysis["dependencies"]} == {False}
+    assert analysis["scanners"] == [
+        "credential-scan",
+        "static-analysis",
+        "advisory-scan",
+    ]
+    assert analysis["advisoriesDated"] == "2026-11-15T00:00:00Z"
     assert "nothing in the repository was run" in analysis["summary"]
     assert "source index covers" in analysis["summary"]
 
