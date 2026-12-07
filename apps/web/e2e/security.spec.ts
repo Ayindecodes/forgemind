@@ -126,6 +126,32 @@ test.describe('security', () => {
     );
   });
 
+  test('dismisses an open finding with a reason and can reopen it', async ({
+    page,
+  }) => {
+    await open(page, '/security');
+    const served = await fetchJson<{ items: Served[] }>(
+      page,
+      '/findings?limit=200',
+    );
+    const target = served.items.find(({ status }) => status === 'open')!;
+    const card = page.getByTestId(`finding-${target.id}`);
+    await card.getByTestId('dismiss-finding').click();
+    await page.getByTestId('dismiss-reason').fill('Demo accepted risk');
+    await page.getByTestId('confirm-dismiss').click();
+    await page.getByTestId('show-fixed').click();
+    await expect(card).toHaveAttribute('data-status', 'dismissed');
+    await expect(card.getByTestId('dismiss-details')).toContainText(
+      'Demo accepted risk',
+    );
+    await card.getByTestId('reopen-finding').click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Reopen' })
+      .click();
+    await expect(card).toHaveAttribute('data-status', 'open');
+  });
+
   test('has no axe violations', async ({ page }) => {
     await open(page, '/security');
     await expect(page.getByTestId('findings-confirmed')).toBeVisible();

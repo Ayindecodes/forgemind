@@ -168,6 +168,14 @@ class SecurityFinding(IdMixin, Base):
     # When a scan first failed to find it again, and at which commit.
     fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fixed_commit: Mapped[str | None] = mapped_column(Text)
+    # Set aside by a person: who, when, why, and optionally until when.
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dismissed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    dismissed_by_name: Mapped[str | None] = mapped_column(Text)
+    dismiss_reason: Mapped[str | None] = mapped_column(Text)
+    dismiss_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         Index("ix_security_findings_repository_id_status", "repository_id", "status"),

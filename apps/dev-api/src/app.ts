@@ -357,6 +357,13 @@ export function createApp(store: Store) {
       paginate(store.findings(org(c).orgId, filter), { cursor, limit }),
     );
   });
+  app.post(e.dismissFinding.path, async (c) => {
+    const input = await body(c, e.dismissFinding.body);
+    return c.json(store.dismissFinding(session(c), id(c), input));
+  });
+  app.post(e.reopenFinding.path, (c) =>
+    c.json(store.reopenFinding(session(c), id(c))),
+  );
   app.get(e.pullRequests.path, (c) =>
     c.json(paginate(store.pullRequests(org(c).orgId), query(c, PageQuery))),
   );
