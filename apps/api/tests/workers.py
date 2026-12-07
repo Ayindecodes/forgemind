@@ -47,6 +47,10 @@ API_ROOT = Path(__file__).resolve().parent.parent
 QUIET = {"recovered": 0, "stopped": 0, "queued": 0, "undelivered": 0}
 
 
+# Tiny offline OSV fixture used wherever indexing/seeding runs in tests.
+OSV_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "osv"
+
+
 def settings_for(database_url: str, **overrides: Any) -> Settings:
     """Test settings with a worker quick enough to watch: it proves itself
     every tenth of a second and is given up on after one."""
@@ -58,6 +62,7 @@ def settings_for(database_url: str, **overrides: Any) -> Settings:
         "worker_sweep_seconds": 0.2,
         "worker_redispatch_seconds": 60,
         "worker_concurrency": 1,
+        "osv_dir": str(OSV_FIXTURE),
         **overrides,
     }
     return Settings(**values)

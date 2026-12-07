@@ -22,6 +22,7 @@ from testcontainers.community.redis import RedisContainer
 from forgemind_api.db import make_engine, make_session_factory, migrate
 from forgemind_api.seed import seed
 from forgemind_api.settings import Settings
+from tests.workers import OSV_FIXTURE
 
 TEMPLATE = "forgemind_template"
 
@@ -77,7 +78,10 @@ def template_database(database_url: str) -> str:
     url = _named(database_url, TEMPLATE)
     migrate(url)
     seeding = create_engine(url, poolclass=NullPool)
-    seed(seeding, Settings(environment="test", database_url=url))
+    seed(
+        seeding,
+        Settings(environment="test", database_url=url, osv_dir=str(OSV_FIXTURE)),
+    )
     seeding.dispose()
     return TEMPLATE
 

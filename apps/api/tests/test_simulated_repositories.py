@@ -17,6 +17,10 @@ from forgemind_api.survey import survey
 from tests import keys
 from tests.gitrepos import git
 
+# The OSV fixture is a tiny on-disk database. Supplying it to `survey()`
+# keeps advisory scans from being "incomplete" in unit tests.
+OSV = Path(__file__).parent / "fixtures" / "osv"
+
 # The commit `forgemind/api` is, on any machine, for as long as its files and
 # the way they are committed stay the same.
 API_COMMIT = "805d09320f29450e4a83f71d85db90dae3866c97"
@@ -247,7 +251,7 @@ def test_what_the_scans_raise_in_each(full_name: str, tmp_path: Path) -> None:
     find; nothing else in any of them is raised."""
     repository = tmp_path / "repository"
     materialise(full_name, repository)
-    found = survey(repository)
+    found = survey(repository, osv_dir=OSV)
     raised = [
         (scanned.tool, item.rule, item.path, item.line, item.title)
         for scanned in found.scans

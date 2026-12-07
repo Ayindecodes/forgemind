@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from forgemind_api.advisories import scan_advisories
 from forgemind_api.credentials import scan_credentials
 from forgemind_api.inspection import Inspection, inspect_tree
 from forgemind_api.scanning import Scanned
@@ -21,10 +22,16 @@ class Survey:
     scans: tuple[Scanned, ...]
 
 
-def survey(root: Path) -> Survey:
-    """Inspects and scans the checkout at `root`. Nothing in it is run."""
+def survey(root: Path, osv_dir: Path | None = None) -> Survey:
+    """Inspects and scans the checkout at `root`. Nothing in it is run.
+
+    `osv_dir` is the offline advisory database. Unset, advisory matching says
+    each ecosystem was unchecked rather than treating the tree as clean.
+    """
     inspection = inspect_tree(root)
-    scans = (scan_credentials(root),)
+    credentials = scan_credentials(root)
+    inspection, advisories = scan_advisories(root, inspection, osv_dir)
+    scans = (credentials, advisories)
     concerns = [
         *inspection.data["concerns"],
         *(concern for scanned in scans for concern in scanned.concerns),

@@ -759,12 +759,13 @@ def test_what_the_scan_left_out_is_among_the_analysis_concerns(
         },
     )
     found = survey(root)
-    [scan] = found.scans
-    assert scan.tool == TOOL and told(scan) == [
+    credential_scan, advisory_scan = found.scans
+    assert credential_scan.tool == TOOL and told(credential_scan) == [
         ("private-key", "id.pem", 1, "high", "confirmed")
     ]
+    assert advisory_scan.tool == "advisory-scan" and advisory_scan.raised == ()
     concerns = found.inspection.data["concerns"]
     # The inspection's own concerns come first, and the scan's after them.
     assert [item["title"] for item in concerns][-1] == NOT_SCANNED
-    assert concerns[-1] == concern(scan, NOT_SCANNED)
+    assert concerns[-1] == concern(credential_scan, NOT_SCANNED)
     assert concerns[:-1] == inspect_tree(root).data["concerns"]

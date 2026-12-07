@@ -1,0 +1,12 @@
+{
+  "id": "GO-NOOP-1",
+  "summary": "No-op advisory fixture for Go ecosystems (used for scan completeness tests).",
+  "affected": [
+    {
+      "package": { "ecosystem": "Go", "name": "no-such-go-package" },
+      "versions": ["999.999.999"]
+    }
+  ],
+  "database_specific": { "severity": "LOW" }
+}
+
