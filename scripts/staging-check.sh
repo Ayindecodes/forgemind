@@ -8,8 +8,9 @@
 #   2. a deployment builds the commit, brings an empty database to the schema
 #      and answers over HTTPS as that commit, through one door;
 #   3. a person signs in with GitHub, connects a repository and inspects it,
-#      in a browser (apps/web/staging), and sees the private key committed to
-#      it on the Security page at its commit and line;
+#      in a browser (apps/web/staging), and sees the dependency its lockfile
+#      pins at that file and line, and the private key committed to it on the
+#      Security page at its commit and line;
 #   3a. the key itself is in no row of the database and in no log, and the
 #      commit that removes it closes the finding;
 #   4. the session is kept from scripts and from plain HTTP, the session
@@ -184,7 +185,7 @@ browser() {
   (
     cd "$root"
     STAGING_URL=$site STAGING_OWN_CERTIFICATE=1 STAGING_REPOSITORY=$repository \
-      STAGING_REPOSITORY_COMMIT=$commit STAGING_REPOSITORY_SHOWS=TypeScript,hono \
+      STAGING_REPOSITORY_COMMIT=$commit STAGING_REPOSITORY_SHOWS=TypeScript,hono@4.6.3 \
       STAGING_FINDING=$finding STAGING_FINDING_COMMIT=$found_at STAGING_FINDING_FIXED=$fixed_at \
       pnpm --filter @forgemind/web exec playwright test -c playwright.staging.config.ts --reporter=line
   )
@@ -289,6 +290,23 @@ echo "$dir: closed, with a password of ${#password} characters for the database"
   "version": "1.0.0",
   "scripts": { "test": "node --test" },
   "dependencies": { "hono": "^4.0.0" }
+}
+EOF
+  cat >package-lock.json <<'EOF'
+{
+  "name": "sample",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "sample",
+      "version": "1.0.0"
+    },
+    "node_modules/hono": {
+      "version": "4.6.3"
+    }
+  }
 }
 EOF
   printf '# sample\n\nA small service that the staging check connects and inspects.\n' >README.md
@@ -396,6 +414,13 @@ if has_logged api '"logger": "uvicorn.access"'; then
 fi
 kept_private
 echo "the cookie: HttpOnly, Secure, SameSite=lax; the code and the session: in no log"
+
+echo "## the lockfile pins the dependency the analysis shows, at its line"
+id=$(repository_field id)
+analysis=$(ask -b "$jar" "$site/api/repositories/$id/analysis")
+[[ $(json 'data.dependencies.map((d) => [d.name, d.version, d.path, d.line, d.declared].join(":")).join(", ")' <<<"$analysis") == "hono:4.6.3:package-lock.json:12:true" ]] ||
+  fail "the analysis dependencies are: $(json 'JSON.stringify(data.dependencies)' <<<"$analysis")"
+echo "hono@4.6.3 at package-lock.json:12, as the lockfile pins it"
 
 echo "## the committed key is a finding at its commit and line, kept nowhere, and closed by the commit that removes it"
 [[ $(findings) == "$finding open $commit - high confirmed" ]] || fail "the findings are: $(findings)"

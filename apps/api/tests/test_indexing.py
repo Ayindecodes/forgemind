@@ -66,7 +66,7 @@ Sessions = sessionmaker[Session]
 # A repository the seeded installation can see and nobody has connected, and
 # the commit its files make.
 DOCS = 811006
-DOCS_COMMIT = "e718b4f3e4533b30ab174781e4bbbb7c3cd9a878"
+DOCS_COMMIT = "7123324acec5b3bbab8e0a61528e3748991fc779"
 # Another, and the installation that sees them both.
 INFRA = 811007
 INSTALLATION = 1001

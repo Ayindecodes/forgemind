@@ -52,6 +52,61 @@ lockfileVersion: '9.0'
 settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
+
+packages:
+  '@hono/node-server@1.13.1':
+    resolution: {integrity: sha512-abc}
+
+  '@playwright/test@1.48.0':
+    resolution: {integrity: sha512-abc}
+
+  '@types/express@4.17.21':
+    resolution: {integrity: sha512-abc}
+
+  '@types/node@22.7.0':
+    resolution: {integrity: sha512-abc}
+
+  '@types/pg@8.11.6':
+    resolution: {integrity: sha512-abc}
+
+  '@types/react@18.3.5':
+    resolution: {integrity: sha512-abc}
+
+  drizzle-orm@0.36.1:
+    resolution: {integrity: sha512-abc}
+
+  express@4.21.0:
+    resolution: {integrity: sha512-abc}
+
+  hono@4.6.3:
+    resolution: {integrity: sha512-abc}
+
+  next@14.2.15:
+    resolution: {integrity: sha512-abc}
+
+  nextra@3.0.0:
+    resolution: {integrity: sha512-abc}
+
+  pg@8.13.0:
+    resolution: {integrity: sha512-abc}
+
+  react@18.3.1:
+    resolution: {integrity: sha512-abc}
+
+  react-dom@18.3.1:
+    resolution: {integrity: sha512-abc}
+
+  tsx@4.19.1:
+    resolution: {integrity: sha512-abc}
+
+  typescript@5.6.3:
+    resolution: {integrity: sha512-abc}
+
+  vitest@2.1.2:
+    resolution: {integrity: sha512-abc}
+
+  zod@3.23.8:
+    resolution: {integrity: sha512-abc}
 """
 
 CI = """\
@@ -758,6 +813,38 @@ packages = ["src/workers"]
     "uv.lock": """\
 version = 1
 requires-python = ">=3.12"
+
+[[package]]
+name = "celery"
+version = "5.4.0"
+
+[[package]]
+name = "fastapi"
+version = "0.115.0"
+
+[[package]]
+name = "httpx"
+version = "0.27.2"
+
+[[package]]
+name = "pydantic"
+version = "2.9.2"
+
+[[package]]
+name = "pytest"
+version = "8.3.3"
+
+[[package]]
+name = "redis"
+version = "5.1.1"
+
+[[package]]
+name = "sqlalchemy"
+version = "2.0.35"
+
+[[package]]
+name = "uvicorn"
+version = "0.30.6"
 """,
     "Dockerfile": """\
 FROM python:3.12-slim AS build
@@ -2180,7 +2267,27 @@ A small API for personal notes. Express in front of PostgreSQL.
   "version": "1.2.0",
   "lockfileVersion": 3,
   "requires": true,
-  "packages": {}
+  "packages": {
+    "": {
+      "name": "notes-api",
+      "version": "1.2.0"
+    },
+    "node_modules/@types/express": {
+      "version": "4.17.21"
+    },
+    "node_modules/@types/node": {
+      "version": "22.7.0"
+    },
+    "node_modules/express": {
+      "version": "4.21.0"
+    },
+    "node_modules/pg": {
+      "version": "8.13.0"
+    },
+    "node_modules/typescript": {
+      "version": "5.6.3"
+    }
+  }
 }
 """,
     "tsconfig.json": TSCONFIG.replace("NodeNext", "CommonJS").replace(

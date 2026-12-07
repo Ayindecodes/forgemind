@@ -437,14 +437,16 @@ function AnalysisReport({
               <ul className="flex flex-col gap-0.5">
                 {report.dependencies.map((dep) => (
                   <li
-                    key={`${dep.ecosystem}-${dep.name}`}
+                    key={`${dep.ecosystem}-${dep.name}@${dep.version}:${dep.path ?? ''}:${dep.line ?? ''}`}
                     className="flex flex-wrap items-center gap-2 font-mono text-xs"
                     data-vulnerable={dep.vulnerable || undefined}
+                    data-declared={dep.declared || undefined}
                   >
                     <span>
                       {dep.name}@{dep.version}
                     </span>
                     <span className="text-fg-muted">{dep.ecosystem}</span>
+                    {dep.path ? link(dep.path, dep.line) : null}
                     {dep.vulnerable && <Badge tone="error">vulnerable</Badge>}
                     {dep.advisoryUrl && (
                       <a

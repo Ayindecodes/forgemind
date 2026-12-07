@@ -38,6 +38,16 @@ def dependencies(found: Inspection) -> dict[tuple[str, str], str]:
     }
 
 
+def dependency(found: Inspection, ecosystem: str, name: str) -> dict[str, object]:
+    matching = [
+        item
+        for item in found.data["dependencies"]
+        if item["ecosystem"] == ecosystem and item["name"] == name
+    ]
+    assert len(matching) == 1, found.data["dependencies"]
+    return matching[0]
+
+
 def concern(found: Inspection, title: str) -> dict[str, Any]:
     matching = [item for item in found.data["concerns"] if item["title"] == title]
     assert len(matching) == 1, found.data["concerns"]
@@ -117,6 +127,19 @@ def test_a_tree_without_code_says_so(tmp_path: Path) -> None:
 
 
 def test_a_node_service(tmp_path: Path) -> None:
+    lock = """\
+lockfileVersion: '9.0'
+
+packages:
+  hono@4.13.2:
+    resolution: {integrity: sha512-abc}
+
+  typescript@6.0.3:
+    resolution: {integrity: sha512-def}
+
+  vitest@5.0.1:
+    resolution: {integrity: sha512-ghi}
+"""
     found = inspect(
         tmp_path,
         {
@@ -130,28 +153,33 @@ def test_a_node_service(tmp_path: Path) -> None:
                 dependencies={"hono": "^4.13.0", "@acme/shared": "workspace:*"},
                 devDependencies={"vitest": "^5.0.0", "typescript": "~6.0.3"},
             ),
-            "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+            "pnpm-lock.yaml": lock,
             "src/index.ts": "import { serve } from '@hono/node-server';\n",
             "src/app.ts": "export const app = 1;\n",
             "src/worker.ts": "export {};\n",
         },
     )
     assert found.data["frameworks"] == ["Hono", "Vitest"]
-    # Declared as written; a package of the same workspace is not a dependency.
+    # Locked versions, each at the lockfile line; a workspace package is not one.
     assert dependencies(found) == {
-        ("npm", "hono"): "^4.13.0",
-        ("npm", "vitest"): "^5.0.0",
-        ("npm", "typescript"): "~6.0.3",
+        ("npm", "hono"): "4.13.2",
+        ("npm", "typescript"): "6.0.3",
+        ("npm", "vitest"): "5.0.1",
     }
+    hono = dependency(found, "npm", "hono")
+    assert hono["declared"] is True
+    assert hono["path"] == "pnpm-lock.yaml"
+    assert hono["line"] == lock.splitlines().index("  hono@4.13.2:") + 1
     assert all(
-        dependency["vulnerable"] is False and dependency["advisoryUrl"] is None
-        for dependency in found.data["dependencies"]
+        item["vulnerable"] is False and item["advisoryUrl"] is None
+        for item in found.data["dependencies"]
     )
     assert found.data["testCommands"] == ["pnpm test"]
     assert found.data["buildCommands"] == ["pnpm build"]
     # What the dev script starts, and not a second guess beside it.
     assert kinds(found) == {"src/index.ts": "server", "src/worker.ts": "worker"}
     assert found.data["concerns"] == []
+    assert "Its lockfiles pin 3 dependencies," in found.summary
 
 
 @pytest.mark.parametrize(
@@ -261,6 +289,25 @@ def test_a_package_that_names_no_main_is_loaded_from_its_index(
 
 
 def test_a_python_service(tmp_path: Path) -> None:
+    lock = """\
+version = 1
+
+[[package]]
+name = "celery"
+version = "5.4.0"
+
+[[package]]
+name = "fastapi"
+version = "0.115.0"
+
+[[package]]
+name = "pytest"
+version = "8.3.0"
+
+[[package]]
+name = "SQLAlchemy"
+version = "2.0.30"
+"""
     found = inspect(
         tmp_path,
         {
@@ -279,7 +326,7 @@ def test_a_python_service(tmp_path: Path) -> None:
                 "[build-system]\n"
                 'requires = ["hatchling"]\n'
             ),
-            "uv.lock": "version = 1\n",
+            "uv.lock": lock,
             "src/jobs/cli.py": "def main(): ...\n",
             "src/jobs/__main__.py": "from .cli import main\n",
             "src/jobs/worker.py": "from celery import Celery\n",
@@ -290,11 +337,13 @@ def test_a_python_service(tmp_path: Path) -> None:
     )
     assert found.data["frameworks"] == ["FastAPI", "Celery", "SQLAlchemy", "pytest"]
     assert dependencies(found) == {
-        ("pypi", "fastapi"): ">=0.110",
-        ("pypi", "celery"): ">=5.4",
-        ("pypi", "SQLAlchemy"): "==2.0.30",
-        ("pypi", "pytest"): ">=8",
+        ("pypi", "celery"): "5.4.0",
+        ("pypi", "fastapi"): "0.115.0",
+        ("pypi", "pytest"): "8.3.0",
+        ("pypi", "SQLAlchemy"): "2.0.30",
     }
+    assert dependency(found, "pypi", "fastapi")["path"] == "uv.lock"
+    assert dependency(found, "pypi", "fastapi")["declared"] is True
     assert found.data["testCommands"] == ["uv run pytest"]
     assert found.data["buildCommands"] == ["uv build"]
     assert kinds(found) == {
@@ -628,7 +677,10 @@ def test_tests_and_examples_are_not_where_the_software_starts(
     assert found.data["testCommands"] == ["uv run pytest"]
     assert found.data["buildCommands"] == []
     assert found.data["concerns"] == []
-    assert "Its manifests declare 2 dependencies," in found.summary
+    # The lockfile is present but empty of pins, so the ranges stay as declared.
+    assert "Its manifests declare 2 dependencies and no lockfile pins them," in (
+        found.summary
+    )
 
 
 def test_a_suite_with_a_manifest_of_its_own_is_still_how_to_test(
@@ -806,6 +858,50 @@ def test_dependencies_without_a_lockfile_are_a_concern(tmp_path: Path) -> None:
     line = manifest.splitlines().index('  "dependencies": {') + 1
     assert held["evidence"] == [{"path": "package.json", "line": line}]
     assert [item["title"] for item in found.data["concerns"]] == [held["title"]]
+    express = dependency(found, "npm", "express")
+    assert express["version"] == "^5"
+    assert express["declared"] is True
+    assert express["path"] == "package.json"
+    assert express["line"] == manifest.splitlines().index('    "express": "^5"') + 1
+
+
+def test_an_unread_lockfile_is_a_concern(tmp_path: Path) -> None:
+    found = inspect(
+        tmp_path,
+        {
+            "package.json": package(dependencies={"hono": "^4.0.0"}),
+            "bun.lockb": "\x00binary\x00",
+        },
+    )
+    held = concern(found, "A lockfile could not be read")
+    assert held["evidence"] == [{"path": "bun.lockb", "line": None}]
+    assert "binary lockfile" in held["detail"]
+
+
+def test_two_resolved_versions_of_one_package_are_both_listed(tmp_path: Path) -> None:
+    found = inspect(
+        tmp_path,
+        {
+            "package.json": package(dependencies={"hono": "^4.0.0"}),
+            "package-lock.json": """\
+{
+  "lockfileVersion": 3,
+  "packages": {
+    "node_modules/hono": { "version": "4.6.3" },
+    "node_modules/legacy/node_modules/hono": { "version": "3.2.1" }
+  }
+}
+""",
+        },
+    )
+    versions = sorted(
+        item["version"] for item in found.data["dependencies"] if item["name"] == "hono"
+    )
+    assert versions == ["3.2.1", "4.6.3"]
+    assert all(item["declared"] for item in found.data["dependencies"])
+    assert {item["path"] for item in found.data["dependencies"]} == {
+        "package-lock.json"
+    }
 
 
 def test_a_lockfile_above_covers_the_packages_below(tmp_path: Path) -> None:
@@ -1035,8 +1131,9 @@ def test_what_is_listed_is_bounded(tmp_path: Path) -> None:
     assert len(data["modules"]) == inspection.MAX_MODULES
     assert len(data["documentation"]) == inspection.MAX_DOCUMENTS
     assert (
-        "Its manifests declare 1,000 dependencies, listed here as declared and "
-        "not checked against security advisories. The first 300 are listed."
+        "Its manifests declare 1,000 dependencies and no lockfile pins them, "
+        "so the versions shown are as declared and not checked against "
+        "security advisories. The first 300 are listed."
     ) in found.summary
     # What the page keys its lists by has to be unique.
     for key, field in (("entryPoints", "path"), ("modules", "path")):

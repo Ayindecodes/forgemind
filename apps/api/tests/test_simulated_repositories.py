@@ -19,7 +19,7 @@ from tests.gitrepos import git
 
 # The commit `forgemind/api` is, on any machine, for as long as its files and
 # the way they are committed stay the same.
-API_COMMIT = "3636e5e228b4dd45a11806f46d797e2cb3754854"
+API_COMMIT = "805d09320f29450e4a83f71d85db90dae3866c97"
 
 # What the inspection finds in each: its main language, frameworks, entry
 # points, test commands and build commands.
