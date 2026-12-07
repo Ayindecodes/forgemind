@@ -4,6 +4,10 @@ Uses an offline OSV directory (see `osv.open_store`). Confirmed only when a
 lockfile pins an exact version that an advisory's range covers. Declared
 ranges without a pin are left alone. Ecosystems with no records in the
 directory, and a missing directory, are concerns — not a clean bill.
+
+A scan that could not check an ecosystem does not close prior findings for
+it: the whole scan is cut short when the database is missing, and the
+unchecked ecosystems' paths are unread when only some records are absent.
 """
 
 from __future__ import annotations
@@ -35,13 +39,14 @@ def scan_advisories(
     """Marks vulnerable pins on `inspection` and returns the advisory scan.
 
     Reads lockfiles under `root` so every pin is matched, not only the
-    dependencies the analysis lists. When `osv_dir` is None or missing,
-    ecosystems that have pins get an unchecked concern and nothing is marked
-    vulnerable from advisories.
+    dependencies the analysis lists. Go selected versions come from `go.mod`
+    (go.sum is not treated as pins). When `osv_dir` is None or missing, or an
+    ecosystem has no records, that ecosystem is unchecked and prior findings
+    for it are left open.
     """
-    pins = list(_pins_under(root))
-    ecosystems: set[str] = {pin.ecosystem for pin in pins if pin.ecosystem != "other"}
     listed = _dependencies(inspection)
+    pins = [*_pins_under(root), *_go_mod_pins(listed)]
+    ecosystems: set[str] = {pin.ecosystem for pin in pins if pin.ecosystem != "other"}
     for dep in listed:
         ecosystem = dep.get("ecosystem")
         if isinstance(ecosystem, str) and ecosystem != "other":
@@ -49,33 +54,26 @@ def scan_advisories(
     ecosystems_used = sorted(ecosystems)
 
     if osv_dir is None:
-        return inspection, Scanned(
-            tool=TOOL,
-            raised=(),
-            concerns=tuple(
-                _unchecked(
-                    ecosystem,
-                    "no advisory database is configured (FORGEMIND_OSV_DIR).",
-                )
-                for ecosystem in ecosystems_used
-            ),
+        return inspection, _incomplete(
+            ecosystems_used,
+            "no advisory database is configured (FORGEMIND_OSV_DIR).",
+            pins=pins,
+            listed=listed,
+            cut_short=True,
         )
 
     store = open_store(osv_dir)
     if store is None:
-        return inspection, Scanned(
-            tool=TOOL,
-            raised=(),
-            concerns=tuple(
-                _unchecked(
-                    ecosystem,
-                    f"advisory database path {osv_dir} is missing.",
-                )
-                for ecosystem in ecosystems_used
-            ),
+        return inspection, _incomplete(
+            ecosystems_used,
+            f"advisory database path {osv_dir} is missing.",
+            pins=pins,
+            listed=listed,
+            cut_short=True,
         )
 
     concerns: list[dict[str, Any]] = []
+    unread: set[str] = set()
     indexes: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for ecosystem in ecosystems_used:
         osv_name = OSV_ECOSYSTEMS.get(ecosystem, "")
@@ -86,6 +84,7 @@ def scan_advisories(
                     f"no {osv_name or ecosystem} records under {store.root}.",
                 )
             )
+            unread.update(_paths_for(ecosystem, pins, listed))
             continue
         indexes[ecosystem] = index_packages(records_for(store, osv_name), osv_name)
 
@@ -118,7 +117,46 @@ def scan_advisories(
         inspection,
         data={**inspection.data, "dependencies": updated_deps},
     )
-    return updated, Scanned(tool=TOOL, raised=tuple(raised), concerns=tuple(concerns))
+    return updated, Scanned(
+        tool=TOOL,
+        raised=tuple(raised),
+        unread=frozenset(unread),
+        concerns=tuple(concerns),
+    )
+
+
+def _incomplete(
+    ecosystems: list[str],
+    reason: str,
+    *,
+    pins: list[Pin],
+    listed: list[dict[str, Any]],
+    cut_short: bool,
+) -> Scanned:
+    """A scan that could not check advisories, so must not close findings."""
+    unread: set[str] = set()
+    for ecosystem in ecosystems:
+        unread.update(_paths_for(ecosystem, pins, listed))
+    return Scanned(
+        tool=TOOL,
+        raised=(),
+        unread=frozenset(unread),
+        cut_short=cut_short,
+        concerns=tuple(_unchecked(ecosystem, reason) for ecosystem in ecosystems),
+    )
+
+
+def _paths_for(
+    ecosystem: str, pins: list[Pin], listed: list[dict[str, Any]]
+) -> set[str]:
+    paths = {pin.path for pin in pins if pin.ecosystem == ecosystem}
+    for dep in listed:
+        if dep.get("ecosystem") != ecosystem:
+            continue
+        path = dep.get("path")
+        if isinstance(path, str):
+            paths.add(path)
+    return paths
 
 
 def _dependencies(inspection: Inspection) -> list[dict[str, Any]]:
@@ -132,7 +170,7 @@ def _dependencies(inspection: Inspection) -> list[dict[str, Any]]:
     return found
 
 
-def _pins_under(root: Path) -> tuple[Pin, ...]:
+def _pins_under(root: Path) -> list[Pin]:
     known = lockfile_names()
     files: list[tuple[str, str | None]] = []
     for path in sorted(root.rglob("*")):
@@ -145,7 +183,36 @@ def _pins_under(root: Path) -> tuple[Pin, ...]:
             files.append((rel, path.read_text(encoding="utf-8")))
         except (OSError, UnicodeDecodeError):
             files.append((rel, None))
-    return read_lockfiles(files).pins
+    return list(read_lockfiles(files).pins)
+
+
+def _go_mod_pins(listed: list[dict[str, Any]]) -> list[Pin]:
+    """Selected Go module versions from go.mod rows in the analysis.
+
+    `go.sum` is not treated as pins (it retains older checksums), so the
+    versions inspection read from go.mod are what advisory matching uses.
+    """
+    found: list[Pin] = []
+    for dep in listed:
+        if dep.get("ecosystem") != "go":
+            continue
+        name = dep.get("name")
+        version = dep.get("version")
+        path = dep.get("path")
+        line = dep.get("line")
+        if not (
+            isinstance(name, str)
+            and isinstance(version, str)
+            and isinstance(path, str)
+            and isinstance(line, int)
+            and version not in ("", "*")
+        ):
+            continue
+        # Prefer go.mod; skip anything that somehow landed elsewhere.
+        if path.rsplit("/", 1)[-1] != "go.mod":
+            continue
+        found.append(Pin("go", name, version, path, line))
+    return found
 
 
 def _mark(

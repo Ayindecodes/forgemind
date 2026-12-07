@@ -193,7 +193,12 @@ def affects(
 
 
 def in_range(span: object, version: str) -> bool:
-    """Whether `version` falls in one OSV range object."""
+    """Whether `version` falls in one OSV range object.
+
+    Events may describe several intervals in order (introduced → fixed or
+    last_affected, then another introduced, …). A version matches when it
+    falls in any one of those intervals.
+    """
     held = mapping(span)
     kind = held.get("type")
     if kind not in ("SEMVER", "ECOSYSTEM"):
@@ -204,24 +209,27 @@ def in_range(span: object, version: str) -> bool:
     except InvalidVersion:
         return False
     introduced: Version | None = None
-    fixed: Version | None = None
-    last_affected: Version | None = None
     for event in events:
         entry = mapping(event)
         if "introduced" in entry:
             raw = entry["introduced"]
             introduced = Version("0") if raw in (0, "0") else _version(raw)
+            continue
+        if introduced is None:
+            continue
         if "fixed" in entry:
             fixed = _version(entry["fixed"])
+            if fixed is not None and introduced <= current < fixed:
+                return True
+            introduced = None
+            continue
         if "last_affected" in entry:
             last_affected = _version(entry["last_affected"])
-    if introduced is None:
-        return False
-    if current < introduced:
-        return False
-    if fixed is not None and current >= fixed:
-        return False
-    return not (last_affected is not None and current > last_affected)
+            if last_affected is not None and introduced <= current <= last_affected:
+                return True
+            introduced = None
+    # An open interval: introduced with no end yet.
+    return introduced is not None and current >= introduced
 
 
 def _version(raw: object) -> Version | None:

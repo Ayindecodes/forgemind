@@ -71,6 +71,22 @@ def test_semver_ranges_use_introduced_and_fixed() -> None:
     assert not in_range(span, "5.0.0")
 
 
+def test_each_interval_in_an_event_sequence_is_checked() -> None:
+    span = {
+        "type": "SEMVER",
+        "events": [
+            {"introduced": "0"},
+            {"fixed": "1.0.0"},
+            {"introduced": "2.0.0"},
+            {"fixed": "3.0.0"},
+        ],
+    }
+    assert in_range(span, "0.5.0")
+    assert not in_range(span, "1.5.0")
+    assert in_range(span, "2.5.0")
+    assert not in_range(span, "3.0.0")
+
+
 def test_an_explicit_versions_list_matches(tmp_path: Path) -> None:
     record = {
         "id": "TEST-1",

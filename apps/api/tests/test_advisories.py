@@ -109,14 +109,21 @@ def test_without_an_osv_dir_ecosystems_are_unchecked(tmp_path: Path) -> None:
     dep = lodash(found.inspection)
     assert dep["vulnerable"] is False
     assert "Advisories for npm were not checked" in concern_titles(found.inspection)
-    assert found.scans[1].raised == ()
+    advisory = found.scans[1]
+    assert advisory.raised == ()
+    # Incomplete: prior advisory findings must stay open.
+    assert advisory.cut_short is True
+    assert "package-lock.json" in advisory.unread
 
 
 def test_a_missing_osv_dir_is_unchecked(tmp_path: Path) -> None:
     root = copy_tree(VULN, tmp_path / "vuln")
     found = survey(root, osv_dir=tmp_path / "absent-osv")
     assert "Advisories for npm were not checked" in concern_titles(found.inspection)
-    assert "absent-osv" in str(found.scans[1].concerns[0]["detail"])
+    advisory = found.scans[1]
+    assert "absent-osv" in str(advisory.concerns[0]["detail"])
+    assert advisory.cut_short is True
+    assert "package-lock.json" in advisory.unread
 
 
 def test_an_ecosystem_without_records_is_unchecked(tmp_path: Path) -> None:
@@ -131,3 +138,48 @@ def test_an_ecosystem_without_records_is_unchecked(tmp_path: Path) -> None:
     _, scanned = scan_advisories(root, inspect_tree(root), OSV)
     assert scanned.raised == ()
     assert scanned.concerns[0]["title"] == "Advisories for pypi were not checked"
+    assert scanned.cut_short is False
+    assert "uv.lock" in scanned.unread
+
+
+def test_go_mod_selected_versions_are_matched(tmp_path: Path) -> None:
+    root = tmp_path / "go"
+    root.mkdir()
+    (root / "go.mod").write_text(
+        "module example.com/app\n\ngo 1.23\n\nrequire github.com/example/lib v1.2.3\n"
+    )
+    (root / "go.sum").write_text("")
+    (root / "main.go").write_text("package main\n")
+    osv = tmp_path / "osv"
+    (osv / "Go").mkdir(parents=True)
+    (osv / "dated").write_text("2026-11-15\n")
+    (osv / "Go" / "GO-TEST-1.json").write_text(
+        """\
+{
+  "id": "GO-TEST-1",
+  "summary": "example lib",
+  "affected": [
+    {
+      "package": {"ecosystem": "Go", "name": "github.com/example/lib"},
+      "ranges": [
+        {"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.2.4"}]}
+      ]
+    }
+  ],
+  "database_specific": {"severity": "HIGH"}
+}
+"""
+    )
+    updated, scanned = scan_advisories(root, inspect_tree(root), osv)
+    assert scanned.cut_short is False
+    assert scanned.concerns == ()
+    assert [raised.rule for raised in scanned.raised] == ["osv:GO-TEST-1"]
+    assert scanned.raised[0].path == "go.mod"
+    go_deps = [
+        dep
+        for dep in updated.data["dependencies"]
+        if dep["name"] == "github.com/example/lib"
+    ]
+    assert len(go_deps) == 1
+    assert go_deps[0]["vulnerable"] is True
+    assert go_deps[0]["advisoryUrl"] == "https://osv.dev/vulnerability/GO-TEST-1"
