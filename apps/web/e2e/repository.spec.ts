@@ -58,7 +58,10 @@ test.describe('the repository detail', () => {
     const firstDep = served.dependencies[0];
     expect(firstDep).toBeTruthy();
     await expect(
-      analysis.locator('[data-row="Dependencies"]').getByTestId('code-link').first(),
+      analysis
+        .locator('[data-row="Dependencies"]')
+        .getByTestId('code-link')
+        .first(),
     ).toHaveAttribute(
       'href',
       `${repo.url}/blob/${served.commit}/${firstDep!.path}${firstDep!.line !== null ? `#L${firstDep!.line}` : ''}`,
