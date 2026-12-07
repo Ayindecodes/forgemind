@@ -235,8 +235,8 @@ test.describe('the repository detail', () => {
           ...(await response.json()),
           concerns: [
             {
-              title: 'The scan for credentials stopped early',
-              detail: 'It gives itself 20 seconds to read keys.',
+              title: 'Retry budget resets on every revision',
+              detail: 'The budget never runs out.',
               evidence: [],
             },
           ],
@@ -247,7 +247,7 @@ test.describe('the repository detail', () => {
     const concern = page.getByTestId('concern');
     await expect(concern).toHaveCount(1);
     await expect(concern).toContainText(
-      'The scan for credentials stopped early',
+      'Retry budget resets on every revision',
     );
     await expect(concern).toContainText(
       'No evidence was recorded for this concern.',
