@@ -878,6 +878,32 @@ def test_an_unread_lockfile_is_a_concern(tmp_path: Path) -> None:
     assert "binary lockfile" in held["detail"]
 
 
+def test_two_resolved_versions_of_one_package_are_both_listed(tmp_path: Path) -> None:
+    found = inspect(
+        tmp_path,
+        {
+            "package.json": package(dependencies={"hono": "^4.0.0"}),
+            "package-lock.json": """\
+{
+  "lockfileVersion": 3,
+  "packages": {
+    "node_modules/hono": { "version": "4.6.3" },
+    "node_modules/legacy/node_modules/hono": { "version": "3.2.1" }
+  }
+}
+""",
+        },
+    )
+    versions = sorted(
+        item["version"] for item in found.data["dependencies"] if item["name"] == "hono"
+    )
+    assert versions == ["3.2.1", "4.6.3"]
+    assert all(item["declared"] for item in found.data["dependencies"])
+    assert {item["path"] for item in found.data["dependencies"]} == {
+        "package-lock.json"
+    }
+
+
 def test_a_lockfile_above_covers_the_packages_below(tmp_path: Path) -> None:
     found = inspect(
         tmp_path,

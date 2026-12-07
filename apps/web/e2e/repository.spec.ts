@@ -20,7 +20,7 @@ test.describe('the repository detail', () => {
       modules: unknown[];
       dependencies: {
         vulnerable: boolean;
-        path: string;
+        path: string | null;
         line: number | null;
       }[];
       concerns: { evidence: { path: string; line: number | null }[] }[];
@@ -55,7 +55,7 @@ test.describe('the repository detail', () => {
       'href',
       `${repo.url}/blob/${served.commit}/${evidence!.path}${evidence!.line !== null ? `#L${evidence!.line}` : ''}`,
     );
-    const firstDep = served.dependencies[0];
+    const firstDep = served.dependencies.find((dep) => dep.path !== null);
     expect(firstDep).toBeTruthy();
     await expect(
       analysis

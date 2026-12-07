@@ -198,9 +198,10 @@ class DependencyOut(Wire):
     name: str
     version: str
     ecosystem: Literal["npm", "pypi", "cargo", "go", "maven", "other"]
-    declared: bool
-    path: str = Field(min_length=1)
-    line: int | None = Field(ge=1)
+    # Defaults keep analyses stored before BE-13 readable without a reindex.
+    declared: bool = True
+    path: str | None = Field(default=None, min_length=1)
+    line: int | None = Field(default=None, ge=1)
     vulnerable: bool
     advisory_url: str | None
 

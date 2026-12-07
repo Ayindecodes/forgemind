@@ -26,6 +26,7 @@ from forgemind_api.lockfiles import (
     key_of,
     lockfile_names,
     normalize,
+    pin_key,
     read_lockfiles,
 )
 
@@ -609,7 +610,8 @@ class Reading:
         self.declared: dict[tuple[str, str], Declared] = {}
         # Display name kept from the first declaration of each key.
         self.declared_names: dict[tuple[str, str], str] = {}
-        self.pins: dict[tuple[str, str], Pin] = {}
+        # Locked copies, keyed by ecosystem, name and resolved version.
+        self.pins: dict[tuple[str, str, str], Pin] = {}
         self.tests: list[str] = []
         self.builds: list[str] = []
         self.entries: dict[str, str] = {}
@@ -671,16 +673,16 @@ class Reading:
             files.append((path, self.tree.read(path)))
         read: LockRead = read_lockfiles(files)
         for pin in read.pins:
-            self.pins.setdefault(key_of(pin.ecosystem, pin.name), pin)
+            self.pins.setdefault(pin_key(pin), pin)
         self.unread_locks.extend(read.unread)
 
     def listed_dependencies(self) -> list[dict[str, Any]]:
         """Dependencies as the analysis lists them: declared ones first, each
-        at the lockfile line that pins it when one does, otherwise at the
-        manifest line that asks for it; then locked packages no manifest
-        names, until the list is full."""
+        at the lockfile line that pins it when one does (every resolved copy
+        of the name), otherwise at the manifest line that asks for it; then
+        locked packages no manifest names, until the list is full."""
         listed: list[dict[str, Any]] = []
-        seen: set[tuple[str, str]] = set()
+        seen: set[tuple[str, str, str]] = set()
 
         def add(
             ecosystem: str,
@@ -690,7 +692,7 @@ class Reading:
             line: int | None,
             declared: bool,
         ) -> None:
-            mark = key_of(ecosystem, name)
+            mark = (*key_of(ecosystem, name), clean(version, 60) or "*")
             if mark in seen:
                 return
             seen.add(mark)
@@ -709,20 +711,31 @@ class Reading:
                 }
             )
 
+        pins_by_name: dict[tuple[str, str], list[Pin]] = {}
+        for pin in self.pins.values():
+            pins_by_name.setdefault(key_of(pin.ecosystem, pin.name), []).append(pin)
+
         for mark, noted in sorted(
             self.declared.items(), key=lambda item: (item[0][0], item[0][1])
         ):
             ecosystem, _ = mark
             name = self.declared_names[mark]
-            pin = self.pins.get(mark)
-            if pin is not None:
-                add(ecosystem, name, pin.version, pin.path, pin.line, True)
+            matching = sorted(
+                pins_by_name.get(mark, []),
+                key=lambda pin: (pin.version, pin.path, pin.line),
+            )
+            if matching:
+                for pin in matching:
+                    add(ecosystem, name, pin.version, pin.path, pin.line, True)
+                    if len(listed) >= MAX_DEPENDENCIES:
+                        return listed
             else:
                 add(ecosystem, name, noted.version, noted.path, noted.line, True)
-            if len(listed) >= MAX_DEPENDENCIES:
-                return listed
+                if len(listed) >= MAX_DEPENDENCIES:
+                    return listed
         for mark, pin in sorted(
-            self.pins.items(), key=lambda item: (item[0][0], item[0][1])
+            self.pins.items(),
+            key=lambda item: (item[0][0], item[0][1], item[0][2]),
         ):
             if mark in seen:
                 continue

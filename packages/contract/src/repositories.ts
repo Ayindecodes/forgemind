@@ -70,11 +70,17 @@ export const RepositoryAnalysis = z.object({
       name: z.string(),
       version: z.string(),
       ecosystem: z.enum(['npm', 'pypi', 'cargo', 'go', 'maven', 'other']),
-      /** Whether a manifest of the repository asks for this package by name. */
-      declared: z.boolean(),
-      /** Lockfile or manifest that names the version shown, and its line. */
-      path: z.string().min(1),
-      line: z.int().min(1).nullable(),
+      /**
+       * Whether a manifest asks for this package by name. Default true for
+       * analyses stored before the field existed (they came from manifests).
+       */
+      declared: z.boolean().default(true),
+      /**
+       * Lockfile or manifest that names the version shown. Null when an older
+       * analysis never recorded a location.
+       */
+      path: z.string().min(1).nullable().default(null),
+      line: z.int().min(1).nullable().default(null),
       vulnerable: z.boolean(),
       advisoryUrl: z.url().nullable(),
     }),

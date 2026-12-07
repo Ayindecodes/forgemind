@@ -24,16 +24,22 @@ NPM_NAME = re.compile(r"^(?:@[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9.
 PNPM_KEY = re.compile(r"^((?:@[^\s@()]+/)?[^@\s()]+)@([^()\s]+)(?:\([^)]*\))?$")
 # Older pnpm keys: /name/version or /@scope/name/version.
 PNPM_PATH = re.compile(r"^/((?:@[^/]+/)?[^/]+)/([^/\s(]+)(?:\([^)]*\))?$")
-# yarn classic: "name@range": or name@range:
-YARN_ENTRY = re.compile(r'^"?((?:@[^\s",@]+/)?[^@",\s]+)@([^"]+)"?\s*:$')
-YARN_VERSION = re.compile(r'^\s+version\s+"([^"]+)"\s*$')
+# yarn classic / Berry: "name@range":, name@range:, or "name@npm:range":
+YARN_ENTRY = re.compile(r'^"?((?:@[^\s",@]+/)?[^@",\s]+)@(?:npm:)?([^"]+)"?\s*:$')
+# Classic quotes the version; Berry writes a bare YAML scalar.
+YARN_VERSION = re.compile(
+    r'^\s+version:\s*(?:"([^"]+)"|\'([^\']+)\'|([^\s#]+))\s*$'
+    r'|^\s+version\s+"([^"]+)"\s*$'
+)
 # Cargo / uv / poetry / pdm: name and version on their own lines in a package.
 TOML_NAME = re.compile(r'^name\s*=\s*"([^"]+)"\s*$')
 TOML_VERSION = re.compile(r'^version\s*=\s*"([^"]+)"\s*$')
-# go.sum: module version hash
-GO_SUM = re.compile(r"^(\S+)\s+(v\S+)\s+\S+\s*$")
 # Gemfile.lock: GEM specs block "    name (version)"
 GEM_SPEC = re.compile(r"^ {4}([A-Za-z0-9_.-]+) \(([^)]+)\)\s*$")
+# Bun lockfile JSONC: strip comments and trailing commas before json.loads.
+JSONC_BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
+JSONC_LINE = re.compile(r"(^|[^:])//.*?$", re.MULTILINE)
+JSONC_TRAILING = re.compile(r",(\s*[}\]])")
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,11 @@ def key_of(ecosystem: str, name: str) -> tuple[str, str]:
     return ecosystem, normalize(ecosystem, name)
 
 
+def pin_key(pin: Pin) -> tuple[str, str, str]:
+    """One installed copy: ecosystem, package, and the resolved version."""
+    return (*key_of(pin.ecosystem, pin.name), pin.version)
+
+
 def mapping(value: object) -> dict[str, Any]:
     return cast(dict[str, Any], value) if isinstance(value, dict) else {}
 
@@ -76,18 +87,28 @@ def listing(value: object) -> list[Any]:
     return cast(list[Any], value) if isinstance(value, list) else []
 
 
+def jsonc_loads(text: str) -> object:
+    """JSON with comments and trailing commas, as Bun writes `bun.lock`."""
+    cleaned = JSONC_BLOCK.sub("", text)
+    cleaned = JSONC_LINE.sub(r"\1", cleaned)
+    cleaned = JSONC_TRAILING.sub(r"\1", cleaned)
+    return json.loads(cleaned)
+
+
 def read_lockfiles(
     files: Iterable[tuple[str, str | None]],
 ) -> LockRead:
     """Reads each `(path, text)` lockfile. `text` is None when the file could
     not be opened as text, or is known binary."""
-    pins: dict[tuple[str, str], Pin] = {}
+    # Keyed by ecosystem, name and version so two installed copies of the
+    # same package are both kept.
+    pins: dict[tuple[str, str, str], Pin] = {}
     unread: list[tuple[str, str]] = []
 
     def add(pin: Pin) -> None:
         if len(pins) >= MAX_PINS:
             return
-        pins.setdefault(key_of(pin.ecosystem, pin.name), pin)
+        pins.setdefault(pin_key(pin), pin)
 
     for path, text in files:
         name = path.rpartition("/")[2]
@@ -128,7 +149,9 @@ def pins_in(path: str, name: str, text: str) -> list[Pin] | None:
     if name == "Pipfile.lock":
         return pipfile_pins(path, text)
     if name == "go.sum":
-        return go_sum_pins(path, text)
+        # go.sum holds checksums, including older versions; the selected
+        # graph is in go.mod, which the inspection already reads.
+        return []
     if name == "composer.lock":
         return composer_pins(path, text)
     if name == "Gemfile.lock":
@@ -287,7 +310,7 @@ def pnpm_key_pin(path: str, key: str, line: int) -> Pin | None:
 
 
 def yarn_pins(path: str, text: str) -> list[Pin]:
-    """Yarn classic lockfile, and Berry's when it still writes version lines."""
+    """Yarn classic and Berry lockfiles: each descriptor's resolved version."""
     found: list[Pin] = []
     pending: list[str] = []
     for number, raw in enumerate(text.splitlines(), start=1):
@@ -306,24 +329,20 @@ def yarn_pins(path: str, text: str) -> list[Pin]:
             continue
         version = YARN_VERSION.match(raw)
         if version is not None and pending:
+            resolved = next(group for group in version.groups() if group)
             for name in pending:
                 if NPM_NAME.match(name):
-                    found.append(Pin("npm", name, version.group(1), path, number))
+                    found.append(Pin("npm", name, resolved, path, number))
             pending = []
     return found
 
 
 def bun_pins(path: str, text: str) -> list[Pin]:
-    """Bun's text lockfile: a JSON object with a packages map when present."""
+    """Bun's text lockfile (`bun.lock`): JSONC with a packages map."""
     try:
-        data = mapping(json.loads(text))
+        data = mapping(jsonc_loads(text))
     except (ValueError, RecursionError, TypeError):
-        return [
-            pin
-            for number, raw in enumerate(text.splitlines(), start=1)
-            if (pin := pnpm_key_pin(path, raw.strip().rstrip(":").strip("'\""), number))
-            is not None
-        ]
+        raise ValueError("invalid Bun lockfile") from None
     found: list[Pin] = []
     lines = text.splitlines()
     for key, entry in mapping(data.get("packages")).items():
@@ -332,7 +351,14 @@ def bun_pins(path: str, text: str) -> list[Pin]:
             value = mapping(cast(object, entry)).get("version")
             version = value if isinstance(value, str) else None
         elif isinstance(entry, list) and entry and isinstance(entry[0], str):
-            version = entry[0]
+            # Bun often stores ["name@version", …] or ["version", …].
+            first = entry[0]
+            if "@" in first.removeprefix("@"):
+                pin = pnpm_key_pin(path, first, line_holding(lines, key) or 1)
+                if pin is not None:
+                    found.append(pin)
+                continue
+            version = first
         if not version:
             pin = pnpm_key_pin(path, key, line_holding(lines, key) or 1)
             if pin is not None:
@@ -342,6 +368,11 @@ def bun_pins(path: str, text: str) -> list[Pin]:
             name = "@" + key[1:].split("@", 1)[0]
         else:
             name = key.split("@", 1)[0]
+        # The packages map key may already be name@version.
+        from_key = pnpm_key_pin(path, key, line_holding(lines, key) or 1)
+        if from_key is not None:
+            found.append(from_key)
+            continue
         pin = pnpm_key_pin(path, f"{name}@{version}", line_holding(lines, key) or 1)
         if pin is None and NPM_NAME.match(name):
             pin = Pin("npm", name, version, path, line_holding(lines, key) or 1)
@@ -414,25 +445,6 @@ def pipfile_pins(path: str, text: str) -> list[Pin]:
             found.append(
                 Pin("pypi", name, version, path, line_holding(lines, f'"{name}"') or 1)
             )
-    return found
-
-
-def go_sum_pins(path: str, text: str) -> list[Pin]:
-    found: list[Pin] = []
-    seen: set[str] = set()
-    for number, raw in enumerate(text.splitlines(), start=1):
-        match = GO_SUM.match(raw)
-        if match is None:
-            continue
-        module, version = match.group(1), match.group(2)
-        # The /go.mod lines are checksums of the module's go.mod, not another
-        # version: keep one pin per module version.
-        version = version.removesuffix("/go.mod")
-        mark = f"{module}@{version}"
-        if mark in seen:
-            continue
-        seen.add(mark)
-        found.append(Pin("go", module, version, path, number))
     return found
 
 
