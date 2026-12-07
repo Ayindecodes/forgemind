@@ -1,0 +1,12 @@
+{
+  "id": "PYPI-NOOP-1",
+  "summary": "No-op advisory fixture for PyPI ecosystems (used for scan completeness tests).",
+  "affected": [
+    {
+      "package": { "ecosystem": "PyPI", "name": "no-such-pypi-package" },
+      "versions": ["999.999.999"]
+    }
+  ],
+  "database_specific": { "severity": "LOW" }
+}
+
