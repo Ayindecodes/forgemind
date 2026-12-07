@@ -18,7 +18,11 @@ test.describe('the repository detail', () => {
       summary: string;
       entryPoints: { path: string }[];
       modules: unknown[];
-      dependencies: { vulnerable: boolean }[];
+      dependencies: {
+        vulnerable: boolean;
+        path: string;
+        line: number | null;
+      }[];
       concerns: { evidence: { path: string; line: number | null }[] }[];
     }>(page, '/repositories/repo-1/analysis');
     const repo = await fetchJson<{ url: string }>(page, '/repositories/repo-1');
@@ -50,6 +54,14 @@ test.describe('the repository detail', () => {
     await expect(link).toHaveAttribute(
       'href',
       `${repo.url}/blob/${served.commit}/${evidence!.path}${evidence!.line !== null ? `#L${evidence!.line}` : ''}`,
+    );
+    const firstDep = served.dependencies[0];
+    expect(firstDep).toBeTruthy();
+    await expect(
+      analysis.locator('[data-row="Dependencies"]').getByTestId('code-link').first(),
+    ).toHaveAttribute(
+      'href',
+      `${repo.url}/blob/${served.commit}/${firstDep!.path}${firstDep!.line !== null ? `#L${firstDep!.line}` : ''}`,
     );
     await expect(analysis.getByTestId('vulnerable-count')).toContainText(
       `${served.dependencies.filter((dep) => dep.vulnerable).length} with a known advisory`,

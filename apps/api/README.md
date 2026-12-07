@@ -118,14 +118,22 @@ killed worker left there is removed by the next one.
 The inspection (`src/forgemind_api/inspection.py`) only reads files: nothing
 in the repository is run, imported or installed. It reports languages by
 their share of the code, frameworks, entry points, the directories the
-repository is made of, dependencies as its manifests declare them, the test
-and build commands it declares, its documentation, and concerns such as
-missing tests or lock files, each pointing at a file. Nothing under a test,
-example, fixture or benchmark directory counts as an entry point, and an
-example's manifest is not read as the repository's own, unless examples are
-all the repository holds. It says what it read. It does not say that a
-command passes, or that a dependency is safe: no security advisories are
-consulted yet.
+repository is made of, dependencies, the test and build commands it
+declares, its documentation, and concerns such as missing tests or lock
+files, each pointing at a file. Nothing under a test, example, fixture or
+benchmark directory counts as an entry point, and an example's manifest is
+not read as the repository's own, unless examples are all the repository
+holds. It says what it read. It does not say that a command passes, or that
+a dependency is safe: no security advisories are consulted yet.
+
+Dependencies come from lockfiles when one pins them
+(`src/forgemind_api/lockfiles.py`): each listed version is the one the
+lockfile fixes, at the file and line that pins it, with whether a manifest
+asks for that package by name. Where only a range is declared, that range is
+shown at the manifest line and a concern says so. A lockfile that cannot be
+read is named among the concerns. npm, pnpm, yarn, bun (text), uv, poetry,
+pdm, Pipfile, Cargo, Go, Composer and Bundler lockfiles are read; bun's
+binary lockfile is left unread on purpose.
 
 The simulated provider's repositories are real git repositories, committed
 from `src/forgemind_api/simulated_repositories.py` when they are cloned, so

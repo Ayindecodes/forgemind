@@ -440,11 +440,13 @@ function AnalysisReport({
                     key={`${dep.ecosystem}-${dep.name}`}
                     className="flex flex-wrap items-center gap-2 font-mono text-xs"
                     data-vulnerable={dep.vulnerable || undefined}
+                    data-declared={dep.declared || undefined}
                   >
                     <span>
                       {dep.name}@{dep.version}
                     </span>
                     <span className="text-fg-muted">{dep.ecosystem}</span>
+                    {link(dep.path, dep.line)}
                     {dep.vulnerable && <Badge tone="error">vulnerable</Badge>}
                     {dep.advisoryUrl && (
                       <a
