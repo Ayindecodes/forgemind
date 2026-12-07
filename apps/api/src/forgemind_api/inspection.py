@@ -20,6 +20,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from forgemind_api.lockfiles import (
+    LockRead,
+    Pin,
+    key_of,
+    lockfile_names,
+    normalize,
+    read_lockfiles,
+)
+
 # The most files one inspection looks at, and the most it reads of any one.
 MAX_FILES = 50_000
 MAX_READ_BYTES = 1_000_000
@@ -432,20 +441,7 @@ def inspect_tree(root: Path, max_files: int = MAX_FILES) -> Inspection:
             for path, kind in list(reading.entries.items())[:MAX_ENTRY_POINTS]
         ],
         "modules": modules,
-        "dependencies": [
-            {
-                "name": name,
-                "version": version,
-                "ecosystem": ecosystem,
-                # Nothing here consults an advisory database, so nothing here
-                # can call a dependency vulnerable.
-                "vulnerable": False,
-                "advisoryUrl": None,
-            }
-            for (ecosystem, name), version in list(reading.dependencies.items())[
-                :MAX_DEPENDENCIES
-            ]
-        ],
+        "dependencies": reading.listed_dependencies()[:MAX_DEPENDENCIES],
         "testCommands": reading.tests[:MAX_COMMANDS],
         "buildCommands": reading.builds[:MAX_COMMANDS],
         "documentation": documentation,
@@ -594,13 +590,26 @@ class Unlocked:
     lines: list[int | None]
 
 
+@dataclass(frozen=True)
+class Declared:
+    """A dependency a manifest asks for by name, as that manifest wrote it."""
+
+    version: str
+    path: str
+    line: int | None
+
+
 class Reading:
-    """What the manifests and the conventional files say."""
+    """What the manifests, the lockfiles and the conventional files say."""
 
     def __init__(self, tree: Tree) -> None:
         self.tree = tree
         self.frameworks: list[str] = []
-        self.dependencies: dict[tuple[str, str], str] = {}
+        # What manifests ask for, keyed by ecosystem and normalised name.
+        self.declared: dict[tuple[str, str], Declared] = {}
+        # Display name kept from the first declaration of each key.
+        self.declared_names: dict[tuple[str, str], str] = {}
+        self.pins: dict[tuple[str, str], Pin] = {}
         self.tests: list[str] = []
         self.builds: list[str] = []
         self.entries: dict[str, str] = {}
@@ -610,6 +619,7 @@ class Reading:
         self.runnable: list[tuple[str, int | None]] = []
         self.unlocked: list[Unlocked] = []
         self.unreadable: list[tuple[str, str]] = []
+        self.unread_locks: list[tuple[str, str]] = []
         # Directories nothing starts from.
         self.aside = TRIALS | ILLUSTRATIONS
         # Cargo workspaces read so far: where each is, and what it leaves out.
@@ -644,7 +654,82 @@ class Reading:
                 self.command(self.builds, directory, f"{gradle} build")
             elif name == "Makefile":
                 self.make(path, directory)
+        self.read_locks()
         self.conventions()
+
+    def read_locks(self) -> None:
+        """Reads every known lockfile in the tree for the versions it pins."""
+        known = lockfile_names()
+        files: list[tuple[str, str | None]] = []
+        for path in sorted(self.tree.sizes):
+            if basename(path) not in known:
+                continue
+            if path.count("/") > 4:
+                continue
+            if set_aside(path, ILLUSTRATIONS) and self.aside == TRIALS | ILLUSTRATIONS:
+                continue
+            files.append((path, self.tree.read(path)))
+        read: LockRead = read_lockfiles(files)
+        for pin in read.pins:
+            self.pins.setdefault(key_of(pin.ecosystem, pin.name), pin)
+        self.unread_locks.extend(read.unread)
+
+    def listed_dependencies(self) -> list[dict[str, Any]]:
+        """Dependencies as the analysis lists them: declared ones first, each
+        at the lockfile line that pins it when one does, otherwise at the
+        manifest line that asks for it; then locked packages no manifest
+        names, until the list is full."""
+        listed: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+
+        def add(
+            ecosystem: str,
+            name: str,
+            version: str,
+            path: str,
+            line: int | None,
+            declared: bool,
+        ) -> None:
+            mark = key_of(ecosystem, name)
+            if mark in seen:
+                return
+            seen.add(mark)
+            listed.append(
+                {
+                    "name": clean(name, 120),
+                    "version": clean(version, 60) or "*",
+                    "ecosystem": ecosystem,
+                    "declared": declared,
+                    "path": path,
+                    "line": line,
+                    # Nothing here consults an advisory database, so nothing
+                    # here can call a dependency vulnerable.
+                    "vulnerable": False,
+                    "advisoryUrl": None,
+                }
+            )
+
+        for mark, noted in sorted(
+            self.declared.items(), key=lambda item: (item[0][0], item[0][1])
+        ):
+            ecosystem, _ = mark
+            name = self.declared_names[mark]
+            pin = self.pins.get(mark)
+            if pin is not None:
+                add(ecosystem, name, pin.version, pin.path, pin.line, True)
+            else:
+                add(ecosystem, name, noted.version, noted.path, noted.line, True)
+            if len(listed) >= MAX_DEPENDENCIES:
+                return listed
+        for mark, pin in sorted(
+            self.pins.items(), key=lambda item: (item[0][0], item[0][1])
+        ):
+            if mark in seen:
+                continue
+            add(pin.ecosystem, pin.name, pin.version, pin.path, pin.line, False)
+            if len(listed) >= MAX_DEPENDENCIES:
+                break
+        return listed
 
     def manifest_paths(self) -> list[str]:
         """The manifests to read, nearest the top first. Several Python
@@ -684,10 +769,21 @@ class Reading:
         if name and name not in self.frameworks:
             self.frameworks.append(name)
 
-    def dependency(self, ecosystem: str, name: str, version: str) -> None:
+    def dependency(
+        self,
+        ecosystem: str,
+        name: str,
+        version: str,
+        path: str,
+        line: int | None,
+    ) -> None:
+        """Records that a manifest at `path` asks for `name`."""
         name, version = clean(name, 120), clean(version, 60) or "*"
-        if name:
-            self.dependencies.setdefault((ecosystem, name), version)
+        if not name:
+            return
+        mark = key_of(ecosystem, name)
+        self.declared.setdefault(mark, Declared(version, path, line))
+        self.declared_names.setdefault(mark, name)
 
     def command(self, commands: list[str], directory: str, command: str) -> None:
         """Adds a command, to be run from `directory`. A directory whose
@@ -735,7 +831,7 @@ class Reading:
             if not version.startswith(("workspace:", "link:", "file:", "portal:"))
         }
         for name, version in external.items():
-            self.dependency("npm", name, version)
+            self.dependency("npm", name, version, path, line_of(text, f'"{name}"'))
             self.framework(NPM_FRAMEWORKS.get(name))
         manager = self.package_manager(directory, data)
         run = f"{manager} run" if manager in ("npm", "bun") else manager
@@ -945,6 +1041,8 @@ class Reading:
                     declare(f"{name} {version if isinstance(version, str) else ''}")
         from_pyproject = bool(declared)
         loose: list[tuple[str, int]] = []
+        # Where each requirements name was first written, for evidence.
+        requirement_at: dict[str, tuple[str, int]] = {}
         for path in sorted(self.tree.below(directory)):
             if parent(path) != directory or not REQUIREMENTS.match(basename(path)):
                 continue
@@ -956,10 +1054,21 @@ class Reading:
                 if "://" in requirement:
                     continue
                 found = declare(requirement)
-                if found is not None and not found[1].startswith("=="):
+                if found is None:
+                    continue
+                requirement_at.setdefault(normalize("pypi", found[0]), (path, number))
+                if not found[1].startswith("=="):
                     loose.append((path, number))
+        pyproject_text = self.tree.read(pyproject_path) or ""
         for name, version in declared.items():
-            self.dependency("pypi", name, version)
+            mark = normalize("pypi", name)
+            if mark in requirement_at:
+                where, at = requirement_at[mark]
+            elif from_pyproject:
+                where, at = pyproject_path, line_of(pyproject_text, name)
+            else:
+                where, at = pyproject_path, line_of(pyproject_text, "dependencies")
+            self.dependency("pypi", name, version, where, at)
             self.framework(PYPI_FRAMEWORKS.get(re.sub(r"[-_.]+", "-", name).lower()))
 
         def here(*found: str) -> str | None:
@@ -988,7 +1097,6 @@ class Reading:
             self.command(self.tests, directory, "tox")
         if "build-system" in pyproject:
             self.command(self.builds, directory, build)
-        text = self.tree.read(pyproject_path) or ""
         if declared or pyproject:
             first = (
                 here("pyproject.toml")
@@ -1000,7 +1108,7 @@ class Reading:
         if not self.locked(directory, PYTHON_LOCKS):
             if from_pyproject:
                 self.unlocked.append(
-                    Unlocked(pyproject_path, [line_of(text, "dependencies")])
+                    Unlocked(pyproject_path, [line_of(pyproject_text, "dependencies")])
                 )
             by_file: dict[str, list[int | None]] = {}
             for path, number in loose:
@@ -1092,7 +1200,7 @@ class Reading:
             if len(parts) < 2 or "// indirect" in line:
                 continue
             first = first or number
-            self.dependency("go", parts[0], parts[1])
+            self.dependency("go", parts[0], parts[1], path, number)
             self.framework(
                 next(
                     (
@@ -1125,6 +1233,7 @@ class Reading:
         if data is None:
             return
         names: set[str] = set()
+        text = self.tree.read(path) or ""
         tables = [
             data.get("dependencies"),
             data.get("dev-dependencies"),
@@ -1139,7 +1248,7 @@ class Reading:
                 if not isinstance(version, str):
                     continue  # a path, a git source, or the workspace's own
                 names.add(name)
-                self.dependency("cargo", name, version)
+                self.dependency("cargo", name, version, path, line_of(text, name))
                 self.framework(CARGO_FRAMEWORKS.get(name))
         if "workspace" in data:
             # Cargo tests and builds every member from here.
@@ -1166,7 +1275,6 @@ class Reading:
             and self.tree.has(main)
             and not self.locked(directory, ("Cargo.lock",))
         ):
-            text = self.tree.read(path) or ""
             self.unlocked.append(Unlocked(path, [line_of(text, "[dependencies]")]))
 
     def workspace_member(self, directory: str) -> bool:
@@ -1196,7 +1304,7 @@ class Reading:
             if name != "php" and not name.startswith("ext-")
         }
         for name, version in declared.items():
-            self.dependency("other", name, version)
+            self.dependency("other", name, version, path, line_of(text, f'"{name}"'))
             self.framework(COMPOSER_FRAMEWORKS.get(name))
         scripts = mapping(data.get("scripts"))
         if "test" in scripts:
@@ -1215,12 +1323,15 @@ class Reading:
 
     def ruby(self, path: str, directory: str) -> None:
         names: set[str] = set()
-        for line in (self.tree.read(path) or "").splitlines():
+        text = self.tree.read(path) or ""
+        for number, line in enumerate(text.splitlines(), start=1):
             match = GEM.match(line)
             if match is None:
                 continue
             names.add(match.group(1))
-            self.dependency("other", match.group(1), match.group(2) or "*")
+            self.dependency(
+                "other", match.group(1), match.group(2) or "*", path, number
+            )
             self.framework(GEM_FRAMEWORKS.get(match.group(1)))
         if names & {"rspec", "rspec-rails"}:
             self.command(self.tests, directory, "bundle exec rspec")
@@ -1310,6 +1421,23 @@ class Reading:
                     "evidence": [
                         {"path": path, "line": None}
                         for path, _ in self.unreadable[:MAX_EVIDENCE]
+                    ],
+                }
+            )
+        if self.unread_locks:
+            reasons = series(sorted({why for _, why in self.unread_locks}))
+            found.append(
+                {
+                    "title": "A lockfile could not be read",
+                    "detail": (
+                        f"Left unread because {reasons}. The versions it pins "
+                        "are missing from this analysis, and a dependency it "
+                        "alone would lock is shown only as its manifest "
+                        "declared it, if at all."
+                    ),
+                    "evidence": [
+                        {"path": path, "line": None}
+                        for path, _ in self.unread_locks[:MAX_EVIDENCE]
                     ],
                 }
             )
@@ -1523,17 +1651,35 @@ def summarise(
         more = len(reading.frameworks) - len(shown)
         names = series([*shown, f"{more} more"] if more else shown)
         sentences.append(f"It uses {names}.")
-    declared = len(reading.dependencies)
-    if declared:
+    declared = len(reading.declared)
+    locked = len(reading.pins)
+    if locked:
+        listed = (
+            f" The first {MAX_DEPENDENCIES} are listed."
+            if locked > MAX_DEPENDENCIES or declared > MAX_DEPENDENCIES
+            else ""
+        )
+        asked = (
+            f" {plural(declared, 'of them is', 'of them are')} asked for by name "
+            "in a manifest."
+            if declared
+            else " No manifest asks for any of them by name."
+        )
+        sentences.append(
+            f"Its lockfiles pin {plural(locked, 'dependency', 'dependencies')}, "
+            f"listed here at the lines that pin them and not checked against "
+            f"security advisories.{asked}{listed}"
+        )
+    elif declared:
         listed = (
             f" The first {MAX_DEPENDENCIES} are listed."
             if declared > MAX_DEPENDENCIES
             else ""
         )
         sentences.append(
-            f"Its manifests declare {plural(declared, 'dependency', 'dependencies')}, "
-            "listed here as declared and not checked against security "
-            f"advisories.{listed}"
+            f"Its manifests declare {plural(declared, 'dependency', 'dependencies')} "
+            "and no lockfile pins them, so the versions shown are as declared "
+            f"and not checked against security advisories.{listed}"
         )
     elif reading.manifests:
         sentences.append("Its manifests declare no dependencies.")
